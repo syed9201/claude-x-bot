@@ -240,6 +240,67 @@ def test_pending_fragment_filters_by_status_and_search() -> None:
     assert "Great signing!" not in response.text
 
 
+def _row_html(response_text: str, marker: str) -> str:
+    start = response_text.index(marker)
+    return response_text[start : start + 2000]
+
+
+def test_action_buttons_are_enabled_for_pending_drafts() -> None:
+    _create_draft(status=ReplyDraftStatus.PENDING)
+
+    response = client.get("/dashboard/fragments/pending")
+    row = _row_html(response.text, "Chelsea sign a new striker.")
+
+    assert "disabled" not in row
+    assert 'title="Preview"' in row
+    assert 'title="Approve"' in row
+    assert 'title="Edit"' in row
+    assert 'title="Reject"' in row
+    assert 'hx-post="' in row  # Approve still calls the real endpoint
+    assert "hx-confirm=" in row  # confirmation dialog before approve
+
+
+@pytest.mark.parametrize("status", [ReplyDraftStatus.APPROVED, ReplyDraftStatus.POSTED])
+def test_approve_and_edit_buttons_are_disabled_when_approved_or_posted(status: ReplyDraftStatus) -> None:
+    _create_draft(status=status)
+
+    response = client.get("/dashboard/fragments/pending")
+    row = _row_html(response.text, "Chelsea sign a new striker.")
+
+    # Preview always stays enabled; Approve/Edit/Reject are all disabled once a draft
+    # has left the pending state, since ApprovalService only accepts actions on pending
+    # drafts — a disabled-but-still-real button here is safer than one that silently 404s.
+    assert row.count("disabled") == 3
+    assert 'title="Preview"' in row
+    assert 'title="Approve"' in row
+    assert 'title="Edit"' in row
+    assert 'title="Reject"' in row
+
+
+def test_reject_button_is_disabled_when_already_rejected() -> None:
+    _create_draft(status=ReplyDraftStatus.REJECTED)
+
+    response = client.get("/dashboard/fragments/pending")
+    row = _row_html(response.text, "Chelsea sign a new striker.")
+
+    assert row.count("disabled") == 3
+    assert 'title="Reject"' in row
+
+
+def test_all_action_buttons_carry_a_tooltip_regardless_of_status() -> None:
+    _create_draft(status=ReplyDraftStatus.PENDING, tweet_prompt_suffix="1")
+    _create_draft(status=ReplyDraftStatus.APPROVED, tweet_prompt_suffix="2")
+    _create_draft(status=ReplyDraftStatus.REJECTED, tweet_prompt_suffix="3")
+    _create_draft(status=ReplyDraftStatus.POSTED, tweet_prompt_suffix="4")
+
+    response = client.get("/dashboard/fragments/pending")
+
+    assert response.text.count('title="Preview"') == 4
+    assert response.text.count('title="Approve"') == 4
+    assert response.text.count('title="Edit"') == 4
+    assert response.text.count('title="Reject"') == 4
+
+
 def test_approval_history_fragment_shows_only_resolved_drafts() -> None:
     _create_draft(reply="Still pending", tweet_prompt_suffix="1")
     rejected_id = _create_draft(reply="Rejected reply", tweet_prompt_suffix="2")
@@ -336,11 +397,13 @@ def test_approve_action_updates_status_and_returns_refreshed_table() -> None:
     response = client.post(f"/dashboard/pending/{draft_id}/approve")
 
     assert response.status_code == 200
-    # No status filter was posted, so the (now-approved) draft still appears, just
-    # without action buttons and with an "approved" badge instead.
+    # No status filter was posted, so the (now-approved) draft still appears, with
+    # an "approved" badge and its Approve/Edit/Reject buttons now disabled.
     assert "Chelsea sign a new striker." in response.text
     assert "approved" in response.text
-    assert "/approve\"" not in response.text
+    row_start = response.text.index("Chelsea sign a new striker.")
+    row_html = response.text[row_start : row_start + 2000]
+    assert row_html.count("disabled") == 3
 
     session = TestSessionLocal()
     draft = session.get(ReplyDraft, draft_id)
