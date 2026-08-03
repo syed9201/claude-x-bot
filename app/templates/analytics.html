@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Analytics · Claude X Bot{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Analytics</h1>
+
+<div id="analytics-container" hx-get="/dashboard/fragments/analytics" hx-trigger="every 15s" hx-swap="innerHTML">
+  {% include "partials/analytics_cards.html" %}
+</div>
+{% endblock %}

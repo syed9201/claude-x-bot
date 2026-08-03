@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.database import Base
+from app.models.reply_queue import QueueStatus, QueueType, ReplyQueueItem
 from app.models.tweet import Tweet
 from app.services import monitor_service
 from app.services.monitor_service import (
@@ -136,6 +137,10 @@ def test_poll_once_ingests_tweets_and_updates_stats(db: Session) -> None:
     assert stats.tweets_collected == 2
     assert stats.duplicates_skipped == 0
     assert stats.last_poll is not None
+
+    queued = db.query(ReplyQueueItem).filter_by(queue_type=QueueType.INCOMING).all()
+    assert {item.tweet_id for item in queued} == {"1", "2"}
+    assert all(item.status == QueueStatus.PENDING for item in queued)
     assert db.query(Tweet).count() == 2
 
 

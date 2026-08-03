@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Claude X Bot{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Dashboard</h1>
+</div>
+
+<div id="cards-container" hx-get="/dashboard/fragments/cards" hx-trigger="every 15s" hx-swap="innerHTML">
+  {% include "partials/cards.html" %}
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">
+    <i class="bi bi-chat-left-text me-1"></i>Recent Replies
+  </div>
+  <div class="card-body p-0" id="recent-replies-container"
+       hx-get="/dashboard/fragments/recent-replies" hx-trigger="every 15s" hx-swap="innerHTML">
+    {% include "partials/recent_replies_table.html" %}
+  </div>
+</div>
+{% endblock %}

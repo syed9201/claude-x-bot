@@ -1,0 +1,86 @@
+:root {
+  --sidebar-width: 240px;
+}
+
+.app-shell {
+  min-height: calc(100vh - 56px);
+}
+
+#sidebar {
+  --bs-offcanvas-width: var(--sidebar-width);
+}
+
+@media (min-width: 992px) {
+  #sidebar.offcanvas-lg {
+    width: var(--sidebar-width);
+    flex: 0 0 var(--sidebar-width);
+  }
+}
+
+.sidebar .nav-link {
+  color: var(--bs-body-color);
+  border-radius: var(--bs-border-radius);
+}
+
+.sidebar .nav-link.active {
+  color: var(--bs-white);
+}
+
+.sidebar .nav-link:not(.active):hover {
+  background-color: var(--bs-tertiary-bg);
+}
+
+.min-w-0 {
+  min-width: 0;
+}
+
+.stat-card .card-body {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.stat-card .stat-icon {
+  font-size: 1.75rem;
+  opacity: 0.85;
+  width: 2.25rem;
+  text-align: center;
+}
+
+.stat-card .stat-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.stat-card .stat-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+}
+
+.log-viewer {
+  max-height: 72vh;
+  overflow-y: auto;
+  font-family: var(--bs-font-monospace);
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 1rem;
+}
+
+.log-line-error {
+  color: var(--bs-danger);
+}
+
+.log-line-warning {
+  color: var(--bs-warning-text-emphasis);
+}
+
+.table-truncate {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

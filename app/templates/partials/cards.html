@@ -1,0 +1,106 @@
+<h2 class="h6 text-uppercase text-body-secondary mb-2">Status</h2>
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-twitter-x stat-icon text-{{ 'success' if admin_dashboard.twitter_connected else 'danger' }}"></i>
+        <div>
+          <div class="stat-value">{{ 'Connected' if admin_dashboard.twitter_connected else 'Not Connected' }}</div>
+          <div class="stat-label">Twitter</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-stars stat-icon text-{{ 'success' if admin_dashboard.claude_connected else 'danger' }}"></i>
+        <div>
+          <div class="stat-value">{{ 'Connected' if admin_dashboard.claude_connected else 'Not Connected' }}</div>
+          <div class="stat-label">Claude</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-clock-history stat-icon text-{{ 'success' if admin_dashboard.scheduler_running else 'danger' }}"></i>
+        <div>
+          <div class="stat-value">{{ 'Running' if admin_dashboard.scheduler_running else 'Stopped' }}</div>
+          <div class="stat-label">Scheduler</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-inbox-fill stat-icon text-primary"></i>
+        <div>
+          <div class="stat-value">{{ admin_dashboard.queue.pending }}</div>
+          <div class="stat-label">Queue Pending</div>
+          <div class="small text-body-secondary mt-1">
+            {{ admin_dashboard.queue.processing }} processing &middot;
+            {{ admin_dashboard.queue.completed }} done &middot;
+            {{ admin_dashboard.queue.failed }} failed
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2 class="h6 text-uppercase text-body-secondary mb-2">Reply Statistics</h2>
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-hourglass-split stat-icon text-warning"></i>
+        <div>
+          <div class="stat-value">{{ admin_dashboard.reply_stats.drafts }}</div>
+          <div class="stat-label">Pending</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-check-circle-fill stat-icon text-success"></i>
+        <div>
+          <div class="stat-value">{{ admin_dashboard.reply_stats.approved }}</div>
+          <div class="stat-label">Approved</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-x-circle-fill stat-icon text-danger"></i>
+        <div>
+          <div class="stat-value">{{ admin_dashboard.reply_stats.rejected }}</div>
+          <div class="stat-label">Rejected</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-send-check-fill stat-icon text-info"></i>
+        <div>
+          <div class="stat-value">{{ admin_dashboard.reply_stats.posted }}</div>
+          <div class="stat-label">Posted</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

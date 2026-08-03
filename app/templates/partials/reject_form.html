@@ -1,0 +1,22 @@
+<form hx-post="/dashboard/pending/{{ draft.id }}/reject"
+      hx-target="#pending-table-container" hx-swap="innerHTML"
+      hx-include="#replySearch,#statusFilter"
+      hx-on::after-request="if(event.detail.successful){ var m = bootstrap.Modal.getInstance(document.getElementById('rejectModal')); if (m) m.hide(); }">
+  <div class="mb-3">
+    <label class="form-label">Tweet</label>
+    <p class="text-body-secondary">{{ draft.tweet_text }}</p>
+  </div>
+  <div class="mb-3">
+    <label class="form-label">Reply</label>
+    <p class="text-body-secondary">{{ draft.reply }}</p>
+  </div>
+  <div class="mb-3">
+    <label for="rejectReason" class="form-label">Rejection reason</label>
+    <textarea id="rejectReason" name="reason" class="form-control" rows="3" required
+              placeholder="Why is this reply being rejected?"></textarea>
+  </div>
+  <div class="d-flex justify-content-end gap-2">
+    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+    <button type="submit" class="btn btn-danger"><i class="bi bi-x-lg me-1"></i>Reject</button>
+  </div>
+</form>

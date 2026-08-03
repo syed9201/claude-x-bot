@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Settings · Claude X Bot{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Settings</h1>
+<p class="text-body-secondary">Read-only configuration overview. Secrets are never displayed here.</p>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-app-indicator me-1"></i>Application</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between"><span>App name</span><span>{{ settings.app_name }}</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Version</span><span>{{ settings.app_version }}</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Environment</span><span>{{ settings.environment }}</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Debug</span><span>{{ 'On' if settings.debug else 'Off' }}</span></li>
+        <li class="list-group-item d-flex justify-content-between"><span>Log level</span><span>{{ settings.log_level }}</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-stars me-1"></i>Claude</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between"><span>Model</span><span>{{ settings.claude_model }}</span></li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span>API key configured</span>
+          <span class="badge text-bg-{{ 'success' if settings.claude_configured else 'danger' }}">
+            {{ 'Yes' if settings.claude_configured else 'No' }}
+          </span>
+        </li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-twitter-x me-1"></i>X (Twitter)</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between"><span>Redirect URI</span><span>{{ settings.x_redirect_uri }}</span></li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span>Client configured</span>
+          <span class="badge text-bg-{{ 'success' if settings.x_client_configured else 'danger' }}">
+            {{ 'Yes' if settings.x_client_configured else 'No' }}
+          </span>
+        </li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-search me-1"></i>Monitor rules</div>
+      <ul class="list-group list-group-flush">
+        {% for rule in settings.monitor_rules %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-capitalize">{{ rule.rule_type }}</span><span>{{ rule.value }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

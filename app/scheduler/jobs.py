@@ -6,6 +6,8 @@ from app.core.logger import logger
 from app.db.database import SessionLocal
 from app.services.monitor_service import MonitorServiceError, get_monitor_controller
 from app.services.token_manager import AuthenticationRequiredException, TokenManager
+from app.workers.incoming_worker import process_incoming_queue
+from app.workers.outgoing_worker import process_outgoing_queue
 
 PROACTIVE_REFRESH_THRESHOLD = timedelta(minutes=15)
 
@@ -42,3 +44,15 @@ def poll_monitored_tweets() -> None:
     finally:
         manager.close()
         db.close()
+
+
+def process_reply_queues() -> None:
+    """Run one processing cycle for the incoming and outgoing reply_queue lanes."""
+    incoming_processed = process_incoming_queue()
+    outgoing_processed = process_outgoing_queue()
+
+    if incoming_processed or outgoing_processed:
+        logger.info(
+            f"Reply queue cycle: incoming={incoming_processed} item(s) processed, "
+            f"outgoing={outgoing_processed} item(s) processed"
+        )

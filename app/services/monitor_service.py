@@ -10,7 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.logger import logger
+from app.models.reply_queue import QueueType
 from app.models.tweet import Tweet
+from app.services.queue_service import QueueService
 from app.services.token_manager import AuthenticationRequiredException, TokenManager
 
 X_SEARCH_RECENT_URL = "https://api.x.com/2/tweets/search/recent"
@@ -415,6 +417,7 @@ class MonitorController:
         incoming_ids = [str(item["id"]) for item in items]
         existing_ids = set(db.scalars(select(Tweet.tweet_id).where(Tweet.tweet_id.in_(incoming_ids))))
 
+        queue_service = QueueService(db)
         collected = 0
         duplicates = 0
         seen_in_batch: set[str] = set()
@@ -439,6 +442,9 @@ class MonitorController:
             )
             db.add(tweet)
             collected += 1
+
+            # All tweet processing goes through the queue engine, never handled inline here.
+            queue_service.enqueue(QueueType.INCOMING, tweet_id=tweet_id)
 
         db.commit()
         return collected, duplicates

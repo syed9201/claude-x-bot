@@ -1,0 +1,38 @@
+{% if items %}
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Lane</th>
+        <th>Tweet ID</th>
+        <th>Status</th>
+        <th>Attempts</th>
+        <th>Priority</th>
+        <th>Scheduled</th>
+        <th>Last Error</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td><span class="badge text-bg-secondary text-capitalize">{{ item.queue_type }}</span></td>
+        <td>{{ item.tweet_id or '—' }}</td>
+        <td>
+          <span class="badge text-bg-{% if item.status == 'pending' %}secondary{% elif item.status == 'processing' %}info{% elif item.status == 'completed' %}success{% else %}danger{% endif %}">
+            {{ item.status }}
+          </span>
+        </td>
+        <td class="text-nowrap">{{ item.attempts }} / {{ item.max_attempts }}</td>
+        <td>{{ item.priority }}</td>
+        <td class="text-nowrap">{{ item.scheduled_at }}</td>
+        <td class="table-truncate" style="max-width: 260px;" title="{{ item.last_error or '' }}">{{ item.last_error or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary mb-0 p-3">The queue is empty.</p>
+{% endif %}

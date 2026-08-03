@@ -12,6 +12,7 @@ from app.db.database import Base, get_db
 from app.main import app
 from app.models.post_queue import PostQueue
 from app.models.reply_draft import ReplyDraft, ReplyDraftStatus
+from app.services.approval_service import MAX_REPLY_LENGTH
 
 engine = create_engine(
     "sqlite:///:memory:",
@@ -91,6 +92,8 @@ def test_get_draft_returns_the_draft() -> None:
     assert response.status_code == 200
     assert body["id"] == draft_id
     assert body["status"] == "pending"
+    assert body["rejection_reason"] is None
+    assert body["edited_by"] is None
 
 
 def test_approve_sets_status_and_queues_reply() -> None:
@@ -135,17 +138,49 @@ def test_approve_twice_returns_409() -> None:
     assert response.status_code == 409
 
 
-def test_reject_sets_status() -> None:
+def test_reject_sets_status_and_reason() -> None:
     draft_id = _create_pending_draft()
 
-    response = client.post(f"/approval/{draft_id}/reject")
+    response = client.post(f"/approval/{draft_id}/reject", json={"reason": "Off-brand tone"})
     body = response.json()
 
     assert response.status_code == 200
     assert body["status"] == "rejected"
+    assert body["rejection_reason"] == "Off-brand tone"
 
 
-def test_edit_updates_reply_text() -> None:
+def test_reject_requires_a_reason() -> None:
+    draft_id = _create_pending_draft()
+
+    response = client.post(f"/approval/{draft_id}/reject", json={})
+
+    assert response.status_code == 422
+
+
+def test_reject_rejects_an_empty_reason() -> None:
+    draft_id = _create_pending_draft()
+
+    response = client.post(f"/approval/{draft_id}/reject", json={"reason": ""})
+
+    assert response.status_code == 422
+
+
+def test_reject_returns_404_when_missing() -> None:
+    response = client.post("/approval/999/reject", json={"reason": "n/a"})
+
+    assert response.status_code == 404
+
+
+def test_reject_twice_returns_409() -> None:
+    draft_id = _create_pending_draft()
+    client.post(f"/approval/{draft_id}/reject", json={"reason": "first"})
+
+    response = client.post(f"/approval/{draft_id}/reject", json={"reason": "second"})
+
+    assert response.status_code == 409
+
+
+def test_edit_updates_reply_text_and_default_editor() -> None:
     draft_id = _create_pending_draft(reply="Original reply")
 
     response = client.post(f"/approval/{draft_id}/edit", json={"reply": "Edited reply"})
@@ -154,13 +189,32 @@ def test_edit_updates_reply_text() -> None:
     assert response.status_code == 200
     assert body["reply"] == "Edited reply"
     assert body["edited"] is True
+    assert body["edited_by"] == "unknown"
     assert body["edited_at"] is not None
     assert body["status"] == "pending"
 
 
+def test_edit_uses_the_provided_editor() -> None:
+    draft_id = _create_pending_draft()
+
+    response = client.post(f"/approval/{draft_id}/edit", json={"reply": "Edited reply", "edited_by": "alice"})
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["edited_by"] == "alice"
+
+
+def test_edit_rejects_text_over_max_length() -> None:
+    draft_id = _create_pending_draft()
+
+    response = client.post(f"/approval/{draft_id}/edit", json={"reply": "x" * (MAX_REPLY_LENGTH + 1)})
+
+    assert response.status_code == 422
+
+
 def test_edit_after_reject_returns_409() -> None:
     draft_id = _create_pending_draft()
-    client.post(f"/approval/{draft_id}/reject")
+    client.post(f"/approval/{draft_id}/reject", json={"reason": "not relevant"})
 
     response = client.post(f"/approval/{draft_id}/edit", json={"reply": "too late"})
 

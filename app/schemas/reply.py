@@ -35,7 +35,9 @@ class ReplyDraftResponse(BaseModel):
     status: str
     approved_by: str | None
     approved_at: datetime | None
+    rejection_reason: str | None
     edited: bool
+    edited_by: str | None
     edited_at: datetime | None
     created_at: datetime
 

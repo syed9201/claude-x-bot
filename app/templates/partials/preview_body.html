@@ -1,0 +1,41 @@
+<dl class="row mb-0">
+  <dt class="col-sm-3">Tweet</dt>
+  <dd class="col-sm-9">{{ draft.tweet_text }}</dd>
+
+  <dt class="col-sm-3">Reply</dt>
+  <dd class="col-sm-9">{{ draft.reply }}</dd>
+
+  <dt class="col-sm-3">Status</dt>
+  <dd class="col-sm-9">
+    <span class="badge text-bg-{% if draft.status == 'pending' %}warning{% elif draft.status == 'approved' %}success{% elif draft.status == 'rejected' %}danger{% else %}info{% endif %}">
+      {{ draft.status }}
+    </span>
+  </dd>
+
+  <dt class="col-sm-3">Model</dt>
+  <dd class="col-sm-9">{{ draft.model }}</dd>
+
+  <dt class="col-sm-3">Tokens</dt>
+  <dd class="col-sm-9">{{ draft.tokens_input }} in / {{ draft.tokens_output }} out</dd>
+
+  <dt class="col-sm-3">Estimated cost</dt>
+  <dd class="col-sm-9">${{ "%.5f"|format(draft.cost_estimate) }}</dd>
+
+  <dt class="col-sm-3">Created</dt>
+  <dd class="col-sm-9">{{ draft.created_at }}</dd>
+
+  {% if draft.approved_by %}
+  <dt class="col-sm-3">Approved by</dt>
+  <dd class="col-sm-9">{{ draft.approved_by }} at {{ draft.approved_at }}</dd>
+  {% endif %}
+
+  {% if draft.rejection_reason %}
+  <dt class="col-sm-3">Rejection reason</dt>
+  <dd class="col-sm-9">{{ draft.rejection_reason }}</dd>
+  {% endif %}
+
+  {% if draft.edited %}
+  <dt class="col-sm-3">Edited by</dt>
+  <dd class="col-sm-9">{{ draft.edited_by or '—' }} at {{ draft.edited_at }}</dd>
+  {% endif %}
+</dl>
