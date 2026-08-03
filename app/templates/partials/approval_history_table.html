@@ -1,0 +1,40 @@
+{% if history %}
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Tweet</th>
+        <th>Reply</th>
+        <th>Status</th>
+        <th>Detail</th>
+        <th>When</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in history %}
+      <tr>
+        <td class="table-truncate" title="{{ item.tweet_text }}">{{ item.tweet_text }}</td>
+        <td class="table-truncate" title="{{ item.reply }}">{{ item.reply }}</td>
+        <td>
+          <span class="badge text-bg-{% if item.status == 'approved' %}success{% elif item.status == 'rejected' %}danger{% else %}info{% endif %}">
+            {{ item.status }}
+          </span>
+        </td>
+        <td class="table-truncate" style="max-width: 260px;">
+          {% if item.status == 'rejected' %}
+            {{ item.rejection_reason or '—' }}
+          {% elif item.approved_by %}
+            by {{ item.approved_by }}
+          {% else %}
+            —
+          {% endif %}
+        </td>
+        <td class="text-nowrap">{{ item.approved_at or item.created_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary mb-0 p-3">No approval activity yet.</p>
+{% endif %}

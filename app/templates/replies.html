@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Replies · Claude X Bot{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Replies</h1>
+</div>
+
+<div class="card shadow-sm mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-center">
+      <div class="col-md-7">
+        <input type="search" id="replySearch" name="search" class="form-control"
+               placeholder="Search tweet or reply text…" value="{{ current_search }}"
+               hx-get="/dashboard/fragments/pending"
+               hx-trigger="keyup changed delay:400ms, search"
+               hx-target="#pending-table-container" hx-swap="innerHTML"
+               hx-include="#statusFilter">
+      </div>
+      <div class="col-md-5">
+        <select id="statusFilter" name="status" class="form-select"
+                hx-get="/dashboard/fragments/pending"
+                hx-trigger="change"
+                hx-target="#pending-table-container" hx-swap="innerHTML"
+                hx-include="#replySearch">
+          <option value="" {% if not current_status %}selected{% endif %}>All statuses</option>
+          <option value="pending" {% if current_status == 'pending' %}selected{% endif %}>Pending</option>
+          <option value="approved" {% if current_status == 'approved' %}selected{% endif %}>Approved</option>
+          <option value="rejected" {% if current_status == 'rejected' %}selected{% endif %}>Rejected</option>
+          <option value="posted" {% if current_status == 'posted' %}selected{% endif %}>Posted</option>
+        </select>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold">
+    <i class="bi bi-chat-left-text me-1"></i>Replies
+  </div>
+  <div class="card-body p-0" id="pending-table-container"
+       hx-get="/dashboard/fragments/pending" hx-trigger="every 15s" hx-swap="innerHTML"
+       hx-include="#replySearch,#statusFilter">
+    {% include "partials/pending_table.html" %}
+  </div>
+</div>
+
+<div class="card shadow-sm mt-3">
+  <div class="card-header fw-semibold">
+    <i class="bi bi-clock-history me-1"></i>Recent Approval History
+  </div>
+  <div class="card-body p-0" id="approval-history-container"
+       hx-get="/dashboard/fragments/approval-history" hx-trigger="every 15s" hx-swap="innerHTML">
+    {% include "partials/approval_history_table.html" %}
+  </div>
+</div>
+
+<div class="modal fade" id="previewModal" tabindex="-1" aria-labelledby="previewModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="previewModalLabel"><i class="bi bi-eye me-1"></i>Preview Reply</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="previewModalBody">
+        <div class="text-center text-body-secondary py-4">Loading…</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="editModalLabel"><i class="bi bi-pencil me-1"></i>Edit Reply</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="editModalBody">
+        <div class="text-center text-body-secondary py-4">Loading…</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="rejectModal" tabindex="-1" aria-labelledby="rejectModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="rejectModalLabel"><i class="bi bi-x-circle me-1"></i>Reject Reply</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body" id="rejectModalBody">
+        <div class="text-center text-body-secondary py-4">Loading…</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

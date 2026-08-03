@@ -1,0 +1,63 @@
+{% if drafts %}
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Tweet</th>
+        <th>Reply</th>
+        <th>Status</th>
+        <th>Created</th>
+        <th class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for draft in drafts %}
+      <tr>
+        <td class="table-truncate" title="{{ draft.tweet_text }}">{{ draft.tweet_text }}</td>
+        <td class="table-truncate" title="{{ draft.reply }}">{{ draft.reply }}</td>
+        <td>
+          <span class="badge text-bg-{% if draft.status == 'pending' %}warning{% elif draft.status == 'approved' %}success{% elif draft.status == 'rejected' %}danger{% else %}info{% endif %}">
+            {{ draft.status }}
+          </span>
+          {% if draft.status == 'rejected' and draft.rejection_reason %}
+          <i class="bi bi-info-circle text-body-secondary" title="{{ draft.rejection_reason }}"></i>
+          {% endif %}
+        </td>
+        <td class="text-nowrap">{{ draft.created_at }}</td>
+        <td class="text-end text-nowrap">
+          <button type="button" class="btn btn-sm btn-outline-secondary"
+                  hx-get="/dashboard/pending/{{ draft.id }}/preview"
+                  hx-target="#previewModalBody" hx-swap="innerHTML"
+                  data-bs-toggle="modal" data-bs-target="#previewModal" title="Preview">
+            <i class="bi bi-eye"></i>
+          </button>
+          {% if draft.status == 'pending' %}
+          <button type="button" class="btn btn-sm btn-success"
+                  hx-post="/dashboard/pending/{{ draft.id }}/approve"
+                  hx-target="#pending-table-container" hx-swap="innerHTML"
+                  hx-include="#replySearch,#statusFilter"
+                  hx-confirm="Approve this reply?" title="Approve">
+            <i class="bi bi-check-lg"></i>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-secondary"
+                  hx-get="/dashboard/pending/{{ draft.id }}/edit-form"
+                  hx-target="#editModalBody" hx-swap="innerHTML"
+                  data-bs-toggle="modal" data-bs-target="#editModal" title="Edit">
+            <i class="bi bi-pencil"></i>
+          </button>
+          <button type="button" class="btn btn-sm btn-danger"
+                  hx-get="/dashboard/pending/{{ draft.id }}/reject-form"
+                  hx-target="#rejectModalBody" hx-swap="innerHTML"
+                  data-bs-toggle="modal" data-bs-target="#rejectModal" title="Reject">
+            <i class="bi bi-x-lg"></i>
+          </button>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary mb-0 p-3">No replies found.</p>
+{% endif %}

@@ -13,6 +13,7 @@ Production-ready FastAPI service for Claude X Bot.
 - Tweepy
 - APScheduler
 - Anthropic Claude API (via HTTPX, no SDK)
+- Jinja2 + HTMX + Bootstrap 5 (admin dashboard — server-rendered, no React/Vue)
 
 ## Project structure
 
@@ -100,6 +101,15 @@ The API will be available at `http://localhost:8000`.
 | POST   | `/approval/{id}/approve` | Approve a pending draft and queue it for posting |
 | POST   | `/approval/{id}/reject` | Reject a pending draft |
 | POST   | `/approval/{id}/edit` | Edit a pending draft's reply text |
+| GET    | `/queue` | Queue items, newest first (`?queue_type=`, `?status=`, `?limit=`) |
+| GET    | `/queue/stats` | Item counts by status, across all queue types |
+| GET    | `/queue/failed` | Dead-lettered items (the DLQ) |
+| POST   | `/queue/retry/{id}` | Manually redrive a dead-lettered item back to pending |
+| DELETE | `/queue/{id}` | Permanently remove a queue item |
+| GET    | `/dashboard` | Admin dashboard: status cards + pending replies |
+| GET    | `/dashboard/queue` | Reply Queue page |
+| GET    | `/dashboard/logs` | Logs page |
+| GET    | `/dashboard/settings` | Settings page |
 
 Interactive API docs are available at `/docs` (Swagger UI) and `/redoc`.
 
@@ -112,7 +122,9 @@ changes should still go through Alembic migrations so history stays intact.
 Models: `Tweet` (`app/models/tweet.py`) tracks ingested tweets and their
 reply-processing status; `Reply` (`app/models/reply.py`) tracks Claude-drafted
 replies pending approval and posting; `OAuthToken` (`app/models/oauth_token.py`)
-stores the current OAuth2 credentials per provider (one row per `provider`).
+stores the current OAuth2 credentials per provider (one row per `provider`);
+`ReplyQueueItem` (`app/models/reply_queue.py`, table `reply_queue`) is the
+queue engine's own state — see [Reply queue engine](#reply-queue-engine) below.
 
 Create a new migration after changing models in `app/models/`:
 
@@ -240,15 +252,17 @@ means the Anthropic account needs credits, not a code fix.
 
 ## Human approval workflow
 
-Every reply draft moves through `pending → approved | rejected`, with
-`approved` drafts additionally landing in a post queue (`posted` is reserved
-for a future posting stage — nothing in this codebase posts to X yet).
+Every reply draft moves through `pending → approved | rejected → posted`.
+An `approved` draft lands in the legacy `post_queue` table *and* gets an
+`outgoing` entry in the queue engine (see below) — the outgoing worker is
+what actually posts it to X and flips it to `posted`.
 
 `ApprovalService` (`app/services/approval_service.py`) enforces that
-approve/reject/edit only apply to `pending` drafts — attempting any of them
-on an already-approved/rejected draft raises `InvalidApprovalStateError`
-(`409` at the API layer); an unknown draft id raises `DraftNotFoundError`
-(`404`).
+`approve_reply`/`reject_reply`/`edit_reply` only apply to `pending` drafts —
+attempting any of them on an already-approved/rejected draft raises
+`InvalidApprovalStateError` (`409` at the API layer); an unknown draft id
+raises `DraftNotFoundError` (`404`); an edit longer than 280 characters (X's
+reply limit) raises `ReplyTooLongError` (`422`).
 
 - `GET /approval/pending` — drafts awaiting review, newest first.
 - `GET /approval/{id}` — a single draft.
@@ -257,12 +271,128 @@ on an already-approved/rejected draft raises `InvalidApprovalStateError`
   to derive this from automatically). Sets `approved_by`/`approved_at` and
   inserts a `post_queue` row carrying the draft's *current* reply text (so
   an edit-then-approve queues the edited version, not the original).
-- `POST /approval/{id}/reject` — sets status to `rejected`; nothing is
+- `POST /approval/{id}/reject` — body `{"reason": "..."}` (required).
+  Sets status to `rejected` and persists `rejection_reason`; nothing is
   queued.
-- `POST /approval/{id}/edit` — body `{"reply": "edited reply"}`. Updates the
-  reply text and sets `edited`/`edited_at`. Only allowed while `pending`.
+- `POST /approval/{id}/edit` — body `{"reply": "...", "edited_by": "..."}`
+  (`edited_by` optional, defaults to `"unknown"`). Updates the reply text and
+  sets `edited`/`edited_by`/`edited_at`. Only allowed while `pending`, and
+  only up to 280 characters.
+
+`ApprovalService.list_drafts(status=, search=)` backs the dashboard's
+Replies page: an optional status filter plus a case-insensitive search
+against the reply text or the original tweet text (embedded in the stored
+prompt).
 
 Approve, reject, edit, and queue events are all logged.
+
+### Replies dashboard (`/dashboard/replies`)
+
+Search box and status filter (all/pending/approved/rejected/posted) drive
+the same table used for the 15s HTMX auto-refresh, so a search or filter
+survives each poll. Each row has a **Preview** button (read-only modal:
+full reply, model, token usage, estimated cost, and — depending on
+status — who approved/edited it and when, or why it was rejected).
+Pending rows additionally get **Approve**, **Edit**, and **Reject**
+buttons; the edit modal enforces the 280-character limit with a live
+counter, and reject opens a modal requiring a reason before submitting.
+
+## Reply queue engine
+
+All tweet processing goes through the `reply_queue` table — nothing is
+processed inline. `QueueService` (`app/services/queue_service.py`) is the
+single entry point: producers call `enqueue()`, workers call `dequeue()` to
+atomically claim a batch of due items from one lane, then report the outcome
+per item via `complete()` or `fail()`.
+
+**Lanes** (`QueueType`): `incoming` → `approval` → `outgoing`, plus `failed`
+for dead-lettered items. **Item status** (`QueueStatus`): `pending` →
+`processing` → `completed`, or `failed`.
+
+```
+Tweet ingested (monitor)  ──►  incoming queue
+                                    │  IncomingWorker: generate Claude draft
+                                    ▼
+                              approval queue          (human review via
+                                    │                   /approval/* or the
+                                    │  ApprovalService    dashboard)
+                                    ▼
+                              outgoing queue
+                                    │  OutgoingWorker: post to X
+                                    ▼
+                                 posted
+```
+
+- **Producers**: `MonitorController._ingest` enqueues every newly seen tweet
+  onto `incoming`. `IncomingWorker` enqueues each generated draft onto
+  `approval`. `ApprovalService.approve()` enqueues the approved draft onto
+  `outgoing` (and marks its `approval` entry completed; `reject()` does the
+  same without an `outgoing` entry).
+- **Workers** (`app/workers/`): `incoming_worker.process_incoming_queue()`
+  claims `incoming` items, generates a Claude reply via `ReplyService`, and
+  either enqueues onto `approval` (success) or completes the item without
+  one (blocked by the safety filter — a final outcome, not a retryable
+  failure). `outgoing_worker.process_outgoing_queue()` claims `outgoing`
+  items, posts the draft's reply to X via `TwitterService.post_reply()`, and
+  sets the draft's status to `posted`.
+- **Retries**: a failed item retries with exponential backoff
+  (30s, 60s, 120s, ... capped at 15 minutes) up to `max_attempts` (default
+  3). Once exhausted, it's dead-lettered (`status=failed`) instead of being
+  rescheduled — visible at `GET /queue/failed` and redrivable with
+  `POST /queue/retry/{id}` (resets `attempts` to 0 and reschedules
+  immediately).
+- **Concurrency**: `dequeue()` claims rows inside a transaction; on any
+  dialect other than SQLite it uses `SELECT ... FOR UPDATE SKIP LOCKED` so
+  multiple worker processes can safely drain the same lane without
+  double-processing a row.
+- A scheduled job (`app/scheduler/jobs.py::process_reply_queues`) runs every
+  15 seconds and drives both the incoming and outgoing workers one batch at
+  a time (the approval lane has no automated worker — it's the
+  human-in-the-loop step).
+- Every enqueue, claim, completion, retry, and dead-letter is logged with
+  latency and attempt count.
+
+`GET /queue` lists items newest-first (`?queue_type=`, `?status=`, `?limit=`,
+default 100, max 500). `GET /queue/stats` returns
+`{"pending", "processing", "completed", "failed"}` counts across all lanes.
+`GET /queue/failed` lists only dead-lettered items. `POST /queue/retry/{id}`
+returns `404` for an unknown id or `409` if the item isn't currently failed.
+`DELETE /queue/{id}` permanently removes an item regardless of status.
+
+## Admin dashboard
+
+Server-rendered at `/dashboard` — Jinja2 templates (`app/templates/`) styled
+with Bootstrap 5 (native dark mode via `data-bs-theme`) and Bootstrap Icons,
+with HTMX for live updates. No React, no Vue, no build step; static assets
+(`app/static/`) are served directly and Bootstrap/HTMX are loaded from CDN.
+
+Pages: `/dashboard` (status cards + pending replies table), `/dashboard/queue`
+(post queue), `/dashboard/logs` (tail of `logs/app.log`), `/dashboard/settings`
+(read-only config — secrets are never rendered).
+
+- The dashboard, queue, and logs pages self-poll every 15 seconds via
+  `hx-trigger="every 15s"` against `/dashboard/fragments/*` endpoints, which
+  return the same HTML partials used for the initial page render.
+- **Twitter/Claude status cards are configuration checks, not live pings** —
+  they read the stored token/API-key presence, not a real API call. Polling
+  a real endpoint every 15 seconds indefinitely would burn Claude credits and
+  risk hammering X's OAuth refresh; that tradeoff wasn't worth it for a
+  glanceable status card.
+- Approve/Reject/Edit buttons in the pending table hit dashboard-specific
+  endpoints (`POST /dashboard/pending/{id}/approve|reject|edit`) that reuse
+  `ApprovalService` and return the refreshed table HTML — kept separate from
+  the JSON `/approval/*` API so neither has to compromise its response shape
+  for the other.
+- Edit opens a Bootstrap modal (loaded via `hx-get`, pre-filled with the
+  current reply text); Save posts through HTMX and the modal closes itself
+  on a successful response via `hx-on::after-request`.
+- Dark mode preference is stored in `localStorage` and applied before first
+  paint to avoid a flash of the wrong theme.
+
+Verified with a real headless-browser pass (Playwright): all 9 cards render,
+the edit → save → approve → queue flow works end-to-end with the modal
+closing automatically, dark mode toggles correctly, and the layout reflows
+cleanly at a 390px mobile width with no horizontal overflow.
 
 ## Running tests
 

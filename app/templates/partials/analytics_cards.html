@@ -1,0 +1,98 @@
+{% set breakdown = analytics.status_breakdown %}
+{% set breakdown_total = breakdown.pending + breakdown.approved + breakdown.rejected + breakdown.posted %}
+
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-file-earmark-text-fill stat-icon text-primary"></i>
+        <div>
+          <div class="stat-value">{{ analytics.total_drafts }}</div>
+          <div class="stat-label">Total Replies Generated</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-calendar-check stat-icon text-info"></i>
+        <div>
+          <div class="stat-value">{{ analytics.generated_today_count }}</div>
+          <div class="stat-label">Generated Today</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-cpu-fill stat-icon text-secondary"></i>
+        <div>
+          <div class="stat-value">{{ "{:,}".format(analytics.total_tokens_input + analytics.total_tokens_output) }}</div>
+          <div class="stat-label">Total Tokens Used</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-currency-dollar stat-icon text-success"></i>
+        <div>
+          <div class="stat-value">${{ "%.4f"|format(analytics.total_cost_estimate) }}</div>
+          <div class="stat-label">Estimated Claude Cost</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+  <div class="card-header fw-semibold"><i class="bi bi-bar-chart-fill me-1"></i>Reply Status Breakdown</div>
+  <div class="card-body">
+    {% if breakdown_total > 0 %}
+    <div class="progress mb-3" style="height: 1.5rem;" role="progressbar" aria-label="Reply status breakdown">
+      <div class="progress-bar bg-warning" style="width: {{ (breakdown.pending / breakdown_total * 100)|round(1) }}%">{{ breakdown.pending }}</div>
+      <div class="progress-bar bg-success" style="width: {{ (breakdown.approved / breakdown_total * 100)|round(1) }}%">{{ breakdown.approved }}</div>
+      <div class="progress-bar bg-danger" style="width: {{ (breakdown.rejected / breakdown_total * 100)|round(1) }}%">{{ breakdown.rejected }}</div>
+      <div class="progress-bar bg-info" style="width: {{ (breakdown.posted / breakdown_total * 100)|round(1) }}%">{{ breakdown.posted }}</div>
+    </div>
+    <div class="d-flex flex-wrap gap-3 small">
+      <span><span class="badge text-bg-warning">&nbsp;</span> Pending: {{ breakdown.pending }}</span>
+      <span><span class="badge text-bg-success">&nbsp;</span> Approved: {{ breakdown.approved }}</span>
+      <span><span class="badge text-bg-danger">&nbsp;</span> Rejected: {{ breakdown.rejected }}</span>
+      <span><span class="badge text-bg-info">&nbsp;</span> Posted: {{ breakdown.posted }}</span>
+    </div>
+    {% else %}
+    <p class="text-body-secondary mb-0">No replies generated yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header fw-semibold"><i class="bi bi-inbox-fill me-1"></i>Queue Throughput</div>
+  <div class="card-body">
+    <div class="row row-cols-2 row-cols-md-4 g-3 text-center">
+      <div class="col">
+        <div class="fs-4 fw-semibold">{{ analytics.queue_stats.pending }}</div>
+        <div class="small text-body-secondary">Pending</div>
+      </div>
+      <div class="col">
+        <div class="fs-4 fw-semibold">{{ analytics.queue_stats.processing }}</div>
+        <div class="small text-body-secondary">Processing</div>
+      </div>
+      <div class="col">
+        <div class="fs-4 fw-semibold">{{ analytics.queue_stats.completed }}</div>
+        <div class="small text-body-secondary">Completed</div>
+      </div>
+      <div class="col">
+        <div class="fs-4 fw-semibold">{{ analytics.queue_stats.failed }}</div>
+        <div class="small text-body-secondary">Failed</div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,13 +1,15 @@
 """X (Twitter) API service built on Tweepy, authenticated via TokenManager."""
 
 from collections.abc import Callable
-from typing import Annotated, TypedDict
+from typing import Annotated, TypedDict, TypeVar
 
 import tweepy
 from fastapi import Depends
 
 from app.core.logger import logger
 from app.services.token_manager import TokenManager, get_token_manager
+
+T = TypeVar("T")
 
 
 class TwitterUserData(TypedDict):
@@ -32,7 +34,11 @@ class TwitterService:
         """Return the authenticated user's id, username, and name."""
         return self._call_with_retry(self._fetch_me)
 
-    def _call_with_retry(self, action: Callable[[tweepy.Client], TwitterUserData]) -> TwitterUserData:
+    def post_reply(self, *, tweet_id: str, text: str) -> str:
+        """Post `text` to X as a reply to `tweet_id`. Returns the id of the newly created tweet."""
+        return self._call_with_retry(lambda client: self._create_reply(client, tweet_id, text))
+
+    def _call_with_retry(self, action: Callable[[tweepy.Client], T]) -> T:
         access_token = self._token_manager.get_valid_access_token()
         client = tweepy.Client(bearer_token=access_token)
 
@@ -51,7 +57,7 @@ class TwitterService:
                 ) from retry_exc
         except tweepy.TweepyException as exc:
             logger.error(f"X API request failed: {exc}")
-            raise TwitterServiceError("Unable to fetch authenticated X user") from exc
+            raise TwitterServiceError("X API request failed") from exc
 
     @staticmethod
     def _fetch_me(client: tweepy.Client) -> TwitterUserData:
@@ -63,6 +69,18 @@ class TwitterService:
 
         logger.info(f"Fetched authenticated X user @{user.username} (id={user.id})")
         return {"id": str(user.id), "username": user.username, "name": user.name}
+
+    @staticmethod
+    def _create_reply(client: tweepy.Client, tweet_id: str, text: str) -> str:
+        response = client.create_tweet(text=text, in_reply_to_tweet_id=tweet_id, user_auth=False)
+        data = response.data
+        if not data or "id" not in data:
+            logger.error(f"X API returned no data when posting reply to tweet {tweet_id}: errors={response.errors}")
+            raise TwitterServiceError("X API returned no data when posting reply")
+
+        posted_id = str(data["id"])
+        logger.info(f"Posted reply to tweet {tweet_id} as new tweet {posted_id}")
+        return posted_id
 
 
 def get_twitter_service(

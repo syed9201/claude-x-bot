@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Queue · Claude X Bot{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Queue</h1>
+<p class="text-body-secondary">
+  Live view of the <code>reply_queue</code> engine: incoming, approval, and outgoing lanes.
+</p>
+
+<div class="card shadow-sm">
+  <div class="card-body p-0" id="queue-table-container"
+       hx-get="/dashboard/fragments/queue" hx-trigger="every 15s" hx-swap="innerHTML">
+    {% include "partials/queue_table.html" %}
+  </div>
+</div>
+{% endblock %}

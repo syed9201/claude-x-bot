@@ -9,15 +9,19 @@ from app.models.oauth_token import OAuthToken
 from app.models.post_queue import PostQueue
 from app.models.reply import Reply
 from app.models.reply_draft import ReplyDraft, ReplyDraftStatus
+from app.models.reply_queue import QueueStatus, QueueType, ReplyQueueItem
 from app.models.tweet import ReplyStatus, Tweet
 
 __all__ = [
     "Base",
     "OAuthToken",
     "PostQueue",
+    "QueueStatus",
+    "QueueType",
     "Reply",
     "ReplyDraft",
     "ReplyDraftStatus",
+    "ReplyQueueItem",
     "ReplyStatus",
     "Tweet",
 ]

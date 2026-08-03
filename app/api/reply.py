@@ -48,7 +48,9 @@ async def list_reply_drafts(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> list[ReplyDraftResponse]:
     """Return the most recently generated reply drafts."""
-    drafts = db.scalars(select(ReplyDraft).order_by(ReplyDraft.created_at.desc()).limit(limit)).all()
+    drafts = db.scalars(
+        select(ReplyDraft).order_by(ReplyDraft.created_at.desc(), ReplyDraft.id.desc()).limit(limit)
+    ).all()
 
     return [draft_to_response(draft) for draft in drafts]
 
@@ -67,7 +69,9 @@ def draft_to_response(draft: ReplyDraft) -> ReplyDraftResponse:
         status=draft.status.value,
         approved_by=draft.approved_by,
         approved_at=ensure_utc(draft.approved_at) if draft.approved_at else None,
+        rejection_reason=draft.rejection_reason,
         edited=draft.edited,
+        edited_by=draft.edited_by,
         edited_at=ensure_utc(draft.edited_at) if draft.edited_at else None,
         created_at=ensure_utc(draft.created_at),
     )

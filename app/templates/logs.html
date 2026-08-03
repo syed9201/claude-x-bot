@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Logs · Claude X Bot{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Logs</h1>
+<p class="text-body-secondary">Last 200 lines of <code>logs/app.log</code>.</p>
+
+<div class="card shadow-sm">
+  <div class="card-body p-0" id="logs-container"
+       hx-get="/dashboard/fragments/logs" hx-trigger="every 15s" hx-swap="innerHTML">
+    {% include "partials/log_lines.html" %}
+  </div>
+</div>
+{% endblock %}
