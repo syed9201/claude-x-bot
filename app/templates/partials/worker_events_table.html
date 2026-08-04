@@ -1,0 +1,36 @@
+{% if events %}
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>Action</th>
+        <th>Tweet ID</th>
+        <th>Result</th>
+        <th>Duration</th>
+        <th>Mode</th>
+        <th>Error</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for event in events %}
+      <tr>
+        <td class="text-nowrap">{{ event.created_at }}</td>
+        <td class="text-capitalize">{{ event.action.replace('_', ' ') }}</td>
+        <td>{{ event.tweet_id or '—' }}</td>
+        <td>
+          <span class="badge text-bg-{% if event.result == 'success' %}success{% elif event.result == 'failed' %}danger{% elif event.result == 'retry' %}warning{% elif event.result == 'dry_run' %}info{% else %}secondary{% endif %}">
+            {{ event.result }}
+          </span>
+        </td>
+        <td class="text-nowrap">{{ event.duration_ms }}</td>
+        <td><span class="badge text-bg-{{ 'warning' if event.mode == 'dry_run' else 'danger' }}">{{ event.mode }}</span></td>
+        <td class="table-truncate" style="max-width: 260px;" title="{{ event.error or '' }}">{{ event.error or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary mb-0 p-3">No worker activity yet.</p>
+{% endif %}

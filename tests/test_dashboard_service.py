@@ -217,38 +217,6 @@ def test_list_reply_queue_view_projects_engine_items(db: Session) -> None:
     assert views[0].scheduled_at
 
 
-def test_get_analytics_aggregates_status_breakdown_tokens_and_cost(db: Session) -> None:
-    draft1 = _make_draft(db, status=ReplyDraftStatus.PENDING)
-    draft1.tokens_input = 10
-    draft1.tokens_output = 20
-    draft1.cost_estimate = 0.01
-    draft2 = _make_draft(db, status=ReplyDraftStatus.APPROVED)
-    draft2.tokens_input = 5
-    draft2.tokens_output = 15
-    draft2.cost_estimate = 0.02
-    db.commit()
-
-    QueueService(db).enqueue(QueueType.OUTGOING, tweet_id="1")
-
-    analytics = DashboardService(db=db).get_analytics()
-
-    assert analytics.total_drafts == 2
-    assert analytics.status_breakdown.pending == 1
-    assert analytics.status_breakdown.approved == 1
-    assert analytics.total_tokens_input == 15
-    assert analytics.total_tokens_output == 35
-    assert analytics.total_cost_estimate == pytest.approx(0.03)
-    assert analytics.queue_stats == {"pending": 1, "processing": 0, "completed": 0, "failed": 0}
-
-
-def test_get_analytics_handles_no_drafts(db: Session) -> None:
-    analytics = DashboardService(db=db).get_analytics()
-
-    assert analytics.total_drafts == 0
-    assert analytics.total_tokens_input == 0
-    assert analytics.total_cost_estimate == 0.0
-
-
 def test_get_settings_view_never_includes_secrets() -> None:
     view = DashboardService.get_settings_view()
 

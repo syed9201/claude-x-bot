@@ -1,4 +1,4 @@
-"""Unit tests for the incoming and outgoing reply_queue workers."""
+"""Unit tests for the incoming reply_queue worker."""
 
 from collections.abc import Generator
 from datetime import datetime, timezone
@@ -9,14 +9,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.database import Base
-from app.models.reply_draft import ReplyDraft, ReplyDraftStatus
 from app.models.reply_queue import QueueStatus, QueueType
 from app.models.tweet import Tweet
 from app.services.claude_service import ClaudeServiceError
 from app.services.queue_service import QueueService
 from app.services.reply_service import GeneratedReply, UnsafeReplyError
-from app.services.twitter_service import TwitterServiceError
-from app.workers import incoming_worker, outgoing_worker
+from app.workers import incoming_worker
 
 engine = create_engine(
     "sqlite:///:memory:",
@@ -68,22 +66,6 @@ class _FakeReplyService:
         if self._unsafe:
             raise UnsafeReplyError("violence")
         return GeneratedReply(reply="Great signing!", draft_id=self._draft_id)
-
-
-class _FakeTwitterService:
-    def __init__(self, *, posted_id: str = "999", error: bool = False) -> None:
-        self._posted_id = posted_id
-        self._error = error
-        self.calls: list[tuple[str, str]] = []
-
-    def post_reply(self, *, tweet_id: str, text: str) -> str:
-        self.calls.append((tweet_id, text))
-        if self._error:
-            raise TwitterServiceError("X API request failed")
-        return self._posted_id
-
-
-# --- incoming worker ---------------------------------------------------------------------
 
 
 def test_incoming_worker_generates_a_draft_and_enqueues_approval(db: Session) -> None:
@@ -155,107 +137,3 @@ def test_incoming_worker_fails_when_item_has_no_tweet_id(db: Session) -> None:
     failed = queue_service.get(item.id)
     assert failed.attempts == 1
     assert reply_service.calls == 0
-
-
-# --- outgoing worker ----------------------------------------------------------------------
-
-
-def _make_approved_draft(db: Session, *, tweet_id: str = "123") -> ReplyDraft:
-    draft = ReplyDraft(
-        tweet_id=tweet_id,
-        prompt="system\n\nuser",
-        reply="Great signing!",
-        model="claude-sonnet-5",
-        tokens_input=10,
-        tokens_output=20,
-        cost_estimate=0.001,
-        status=ReplyDraftStatus.APPROVED,
-    )
-    db.add(draft)
-    db.commit()
-    db.refresh(draft)
-    return draft
-
-
-def test_outgoing_worker_posts_an_approved_draft_and_marks_it_posted(db: Session) -> None:
-    draft = _make_approved_draft(db)
-    queue_service = QueueService(db)
-    item = queue_service.enqueue(QueueType.OUTGOING, tweet_id=draft.tweet_id, reply_id=draft.id)
-    twitter_service = _FakeTwitterService(posted_id="999")
-
-    outgoing_worker._process_item(item, db=db, queue_service=queue_service, twitter_service=twitter_service)
-
-    completed = queue_service.get(item.id)
-    assert completed.status == QueueStatus.COMPLETED
-    assert twitter_service.calls == [(draft.tweet_id, draft.reply)]
-
-    db.refresh(draft)
-    assert draft.status == ReplyDraftStatus.POSTED
-
-
-def test_outgoing_worker_fails_when_draft_missing(db: Session) -> None:
-    queue_service = QueueService(db)
-    item = queue_service.enqueue(QueueType.OUTGOING, tweet_id="123", reply_id=999)
-    twitter_service = _FakeTwitterService()
-
-    outgoing_worker._process_item(item, db=db, queue_service=queue_service, twitter_service=twitter_service)
-
-    failed = queue_service.get(item.id)
-    assert failed.attempts == 1
-    assert twitter_service.calls == []
-
-
-def test_outgoing_worker_fails_when_draft_not_approved(db: Session) -> None:
-    draft = _make_approved_draft(db)
-    draft.status = ReplyDraftStatus.PENDING
-    db.commit()
-    queue_service = QueueService(db)
-    item = queue_service.enqueue(QueueType.OUTGOING, tweet_id=draft.tweet_id, reply_id=draft.id)
-    twitter_service = _FakeTwitterService()
-
-    outgoing_worker._process_item(item, db=db, queue_service=queue_service, twitter_service=twitter_service)
-
-    failed = queue_service.get(item.id)
-    assert failed.attempts == 1
-    assert twitter_service.calls == []
-
-
-def test_outgoing_worker_fails_when_item_has_no_reply_id(db: Session) -> None:
-    queue_service = QueueService(db)
-    item = queue_service.enqueue(QueueType.OUTGOING, tweet_id="123", reply_id=None)
-    twitter_service = _FakeTwitterService()
-
-    outgoing_worker._process_item(item, db=db, queue_service=queue_service, twitter_service=twitter_service)
-
-    failed = queue_service.get(item.id)
-    assert failed.attempts == 1
-    assert twitter_service.calls == []
-
-
-def test_outgoing_worker_fails_when_no_tweet_id_to_reply_to(db: Session) -> None:
-    draft = _make_approved_draft(db, tweet_id=None)
-    queue_service = QueueService(db)
-    item = queue_service.enqueue(QueueType.OUTGOING, tweet_id=None, reply_id=draft.id)
-    twitter_service = _FakeTwitterService()
-
-    outgoing_worker._process_item(item, db=db, queue_service=queue_service, twitter_service=twitter_service)
-
-    failed = queue_service.get(item.id)
-    assert failed.attempts == 1
-    assert twitter_service.calls == []
-
-
-def test_outgoing_worker_fails_on_twitter_service_error(db: Session) -> None:
-    draft = _make_approved_draft(db)
-    queue_service = QueueService(db)
-    item = queue_service.enqueue(QueueType.OUTGOING, tweet_id=draft.tweet_id, reply_id=draft.id)
-    twitter_service = _FakeTwitterService(error=True)
-
-    outgoing_worker._process_item(item, db=db, queue_service=queue_service, twitter_service=twitter_service)
-
-    failed = queue_service.get(item.id)
-    assert failed.attempts == 1
-    assert failed.status == QueueStatus.PENDING
-
-    db.refresh(draft)
-    assert draft.status == ReplyDraftStatus.APPROVED

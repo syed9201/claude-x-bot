@@ -1,0 +1,17 @@
+{% if dry_run %}
+<div class="alert alert-warning d-flex align-items-center mb-3" role="alert">
+  <i class="bi bi-shield-check fs-4 me-2"></i>
+  <div>
+    <strong>SAFE MODE</strong><br>
+    Replies will NOT be posted to X.
+  </div>
+</div>
+{% else %}
+<div class="alert alert-danger d-flex align-items-center mb-3" role="alert">
+  <i class="bi bi-exclamation-triangle-fill fs-4 me-2"></i>
+  <div>
+    <strong>LIVE MODE</strong><br>
+    Approved replies are being posted to X.
+  </div>
+</div>
+{% endif %}

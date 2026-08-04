@@ -1,0 +1,213 @@
+{% macro stat_tile(icon, value, label, color_class='text-primary') -%}
+<div class="col">
+  <div class="card stat-card h-100 shadow-sm">
+    <div class="card-body">
+      <i class="bi {{ icon }} stat-icon {{ color_class }}"></i>
+      <div>
+        <div class="stat-value">{{ value }}</div>
+        <div class="stat-label">{{ label }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro duration(seconds) -%}
+{%- if seconds is none -%}
+—
+{%- else -%}
+{%- set total = seconds|round(0, 'floor')|int -%}
+{%- if total < 60 -%}
+{{ total }}s
+{%- else -%}
+{{ (total // 60)|int }}m {{ (total % 60)|int }}s
+{%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+<form method="get" action="/dashboard/analytics" class="row row-cols-auto g-2 align-items-end mb-4">
+  <div class="col">
+    <label class="form-label small mb-1" for="rangeSelect">Range</label>
+    <select class="form-select form-select-sm" id="rangeSelect" name="range"
+            onchange="var custom = this.value === 'custom';
+                      document.getElementById('customRangeFields').classList.toggle('d-none', !custom);
+                      document.getElementById('startInput').disabled = !custom;
+                      document.getElementById('endInput').disabled = !custom;">
+      <option value="today" {% if range == 'today' %}selected{% endif %}>Today</option>
+      <option value="7d" {% if range == '7d' %}selected{% endif %}>7 Days</option>
+      <option value="30d" {% if range == '30d' %}selected{% endif %}>30 Days</option>
+      <option value="custom" {% if range == 'custom' %}selected{% endif %}>Custom Range</option>
+    </select>
+  </div>
+  <div class="col {% if range != 'custom' %}d-none{% endif %}" id="customRangeFields">
+    <div class="row row-cols-auto g-2">
+      <div class="col">
+        <label class="form-label small mb-1" for="startInput">Start</label>
+        <input type="date" class="form-control form-control-sm" id="startInput" name="start"
+               value="{{ start }}" {% if range != 'custom' %}disabled{% endif %}>
+      </div>
+      <div class="col">
+        <label class="form-label small mb-1" for="endInput">End</label>
+        <input type="date" class="form-control form-control-sm" id="endInput" name="end"
+               value="{{ end }}" {% if range != 'custom' %}disabled{% endif %}>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+  </div>
+  <div class="col ms-auto">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Export analytics">
+      <a class="btn btn-outline-secondary"
+         href="/dashboard/analytics/export?format=csv&amp;range={{ range }}&amp;start={{ start }}&amp;end={{ end }}">
+        <i class="bi bi-filetype-csv me-1"></i>Export CSV
+      </a>
+      <a class="btn btn-outline-secondary"
+         href="/dashboard/analytics/export?format=json&amp;range={{ range }}&amp;start={{ start }}&amp;end={{ end }}">
+        <i class="bi bi-filetype-json me-1"></i>Export JSON
+      </a>
+    </div>
+  </div>
+</form>
+
+<h2 class="h5 mb-2">Dashboard Overview <span class="badge text-bg-secondary fw-normal">Today</span></h2>
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  {{ stat_tile('bi-collection-fill', analytics.overview.tweets_collected_today, 'Tweets Collected Today', 'text-primary') }}
+  {{ stat_tile('bi-chat-square-text-fill', analytics.overview.replies_generated_today, 'Replies Generated Today', 'text-info') }}
+  {{ stat_tile('bi-check2-square', analytics.overview.replies_approved, 'Replies Approved', 'text-success') }}
+  {{ stat_tile('bi-send-check-fill', analytics.overview.replies_posted, 'Replies Posted', 'text-success') }}
+  {{ stat_tile('bi-x-octagon-fill', analytics.overview.failed_replies, 'Failed Replies', 'text-danger') }}
+  {{ stat_tile('bi-graph-up-arrow', analytics.overview.success_rate ~ '%', 'Success Rate', 'text-success') }}
+  {{ stat_tile('bi-stopwatch-fill', duration(analytics.overview.average_processing_time_seconds), 'Avg Processing Time', 'text-secondary') }}
+</div>
+
+<h2 class="h5 mb-2">Claude Analytics</h2>
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  {{ stat_tile('bi-cpu-fill', analytics.claude.total_requests, 'Total Requests', 'text-primary') }}
+  {{ stat_tile('bi-arrow-down-circle', "{:,}".format(analytics.claude.prompt_tokens), 'Prompt Tokens', 'text-secondary') }}
+  {{ stat_tile('bi-arrow-up-circle', "{:,}".format(analytics.claude.completion_tokens), 'Completion Tokens', 'text-secondary') }}
+  {{ stat_tile('bi-stack', "{:,}".format(analytics.claude.total_tokens), 'Total Tokens', 'text-secondary') }}
+  {{ stat_tile('bi-currency-dollar', '$' ~ '%.4f'|format(analytics.claude.estimated_cost), 'Estimated Cost', 'text-success') }}
+  {{ stat_tile('bi-text-paragraph', '%.0f'|format(analytics.claude.average_reply_length) ~ ' chars', 'Average Reply Length', 'text-info') }}
+  {{ stat_tile('bi-hourglass-split', (analytics.claude.average_claude_latency_ms ~ ' ms') if analytics.claude.average_claude_latency_ms is not none else '—', 'Average Claude Latency', 'text-secondary') }}
+</div>
+
+<h2 class="h5 mb-2">X API Analytics</h2>
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  {{ stat_tile('bi-send-fill', analytics.x_api.posts_created, 'Posts Created', 'text-primary') }}
+  {{ stat_tile('bi-reply-fill', analytics.x_api.replies_posted, 'Replies Posted', 'text-primary') }}
+  {{ stat_tile('bi-activity', analytics.x_api.api_calls_today, 'API Calls Today', 'text-info') }}
+  {{ stat_tile('bi-speedometer2', analytics.x_api.remaining_rate_limit if analytics.x_api.remaining_rate_limit is not none else 'Unknown', 'Remaining Rate Limit', 'text-warning') }}
+  {{ stat_tile('bi-clock-history', analytics.x_api.reset_time.strftime('%Y-%m-%d %H:%M UTC') if analytics.x_api.reset_time else 'Unknown', 'Reset Time', 'text-secondary') }}
+</div>
+
+<h2 class="h5 mb-2">Queue Analytics</h2>
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  {{ stat_tile('bi-hourglass', analytics.queue.pending, 'Pending', 'text-warning') }}
+  {{ stat_tile('bi-gear-fill', analytics.queue.processing, 'Processing', 'text-info') }}
+  {{ stat_tile('bi-check-circle-fill', analytics.queue.completed, 'Completed', 'text-success') }}
+  {{ stat_tile('bi-x-circle-fill', analytics.queue.failed, 'Failed', 'text-danger') }}
+  {{ stat_tile('bi-arrow-repeat', analytics.queue.retry_count, 'Retry Count', 'text-secondary') }}
+  {{ stat_tile('bi-stopwatch', duration(analytics.queue.average_queue_time_seconds), 'Average Queue Time', 'text-secondary') }}
+</div>
+
+<h2 class="h5 mb-2">Charts</h2>
+<div class="row row-cols-1 row-cols-lg-2 g-3 mb-3">
+  <div class="col">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Hourly Replies</div>
+      <div class="card-body">
+        <div style="position: relative; height: 220px;">
+          <canvas id="chart-hourly-replies" role="img" aria-label="Replies generated per hour of day"></canvas>
+        </div>
+        <details class="mt-2">
+          <summary class="small text-body-secondary">View as table</summary>
+          <div class="table-responsive mt-2">
+            <table class="table table-sm mb-0">
+              <thead><tr><th>Hour</th><th>Replies</th></tr></thead>
+              <tbody>
+                {% for point in analytics.charts.hourly_replies %}
+                <tr><td>{{ point.label }}</td><td>{{ point.value }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Daily Posts</div>
+      <div class="card-body">
+        <div style="position: relative; height: 220px;">
+          <canvas id="chart-daily-posts" role="img" aria-label="Posts successfully sent per day"></canvas>
+        </div>
+        <details class="mt-2">
+          <summary class="small text-body-secondary">View as table</summary>
+          <div class="table-responsive mt-2">
+            <table class="table table-sm mb-0">
+              <thead><tr><th>Date</th><th>Posts</th></tr></thead>
+              <tbody>
+                {% for point in analytics.charts.daily_posts %}
+                <tr><td>{{ point.date }}</td><td>{{ point.value }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Queue Throughput</div>
+      <div class="card-body">
+        <div style="position: relative; height: 220px;">
+          <canvas id="chart-queue-throughput" role="img" aria-label="Completed vs failed queue items per day"></canvas>
+        </div>
+        <details class="mt-2">
+          <summary class="small text-body-secondary">View as table</summary>
+          <div class="table-responsive mt-2">
+            <table class="table table-sm mb-0">
+              <thead><tr><th>Date</th><th>Completed</th><th>Failed</th></tr></thead>
+              <tbody>
+                {% for point in analytics.charts.queue_throughput %}
+                <tr><td>{{ point.date }}</td><td>{{ point.completed }}</td><td>{{ point.failed }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold">Claude Token Usage</div>
+      <div class="card-body">
+        <div style="position: relative; height: 220px;">
+          <canvas id="chart-claude-token-usage" role="img" aria-label="Prompt vs completion tokens per day"></canvas>
+        </div>
+        <details class="mt-2">
+          <summary class="small text-body-secondary">View as table</summary>
+          <div class="table-responsive mt-2">
+            <table class="table table-sm mb-0">
+              <thead><tr><th>Date</th><th>Prompt tokens</th><th>Completion tokens</th></tr></thead>
+              <tbody>
+                {% for point in analytics.charts.claude_token_usage %}
+                <tr><td>{{ point.date }}</td><td>{{ point.prompt_tokens }}</td><td>{{ point.completion_tokens }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script id="analytics-chart-data" type="application/json">{{ charts_data | tojson }}</script>

@@ -60,5 +60,15 @@
       </ul>
     </div>
   </div>
+
+  <div class="col-12">
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold"><i class="bi bi-sliders me-1"></i>Reply Worker Controls</div>
+      <div class="card-body" id="worker-controls-container"
+           hx-get="/dashboard/fragments/worker-controls" hx-trigger="every 15s" hx-swap="innerHTML">
+        {% include "partials/worker_controls.html" %}
+      </div>
+    </div>
+  </div>
 </div>
 {% endblock %}

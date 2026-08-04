@@ -5,9 +5,10 @@ from datetime import timedelta
 from app.core.logger import logger
 from app.db.database import SessionLocal
 from app.services.monitor_service import MonitorServiceError, get_monitor_controller
+from app.services.queue_service import QueueService
+from app.services.reply_worker_service import run_reply_worker_once
 from app.services.token_manager import AuthenticationRequiredException, TokenManager
 from app.workers.incoming_worker import process_incoming_queue
-from app.workers.outgoing_worker import process_outgoing_queue
 
 PROACTIVE_REFRESH_THRESHOLD = timedelta(minutes=15)
 
@@ -46,10 +47,23 @@ def poll_monitored_tweets() -> None:
         db.close()
 
 
+def recover_stale_queue_items() -> None:
+    """Reset any queue item stuck in `processing` (a worker crashed mid-item) back to pending."""
+    db = SessionLocal()
+    try:
+        recovered = QueueService(db).recover_stale_processing()
+        if recovered:
+            logger.warning(f"Reply queue cycle: recovered {recovered} stale processing item(s)")
+    finally:
+        db.close()
+
+
 def process_reply_queues() -> None:
-    """Run one processing cycle for the incoming and outgoing reply_queue lanes."""
+    """Run one processing cycle for the incoming queue and one item from the outgoing queue."""
+    recover_stale_queue_items()
+
     incoming_processed = process_incoming_queue()
-    outgoing_processed = process_outgoing_queue()
+    outgoing_processed = run_reply_worker_once()
 
     if incoming_processed or outgoing_processed:
         logger.info(

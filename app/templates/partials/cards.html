@@ -1,5 +1,5 @@
 <h2 class="h6 text-uppercase text-body-secondary mb-2">Status</h2>
-<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-5 g-3 mb-4">
   <div class="col">
     <div class="card stat-card h-100 shadow-sm">
       <div class="card-body">
@@ -47,6 +47,26 @@
             {{ admin_dashboard.queue.processing }} processing &middot;
             {{ admin_dashboard.queue.completed }} done &middot;
             {{ admin_dashboard.queue.failed }} failed
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card stat-card h-100 shadow-sm">
+      <div class="card-body">
+        <i class="bi bi-robot stat-icon text-{{ 'success' if worker_status.running else 'secondary' }}"></i>
+        <div>
+          <div class="stat-value">{{ 'Running' if worker_status.running else 'Idle' }}</div>
+          <div class="stat-label">Reply Worker</div>
+          <div class="small text-body-secondary mt-1">
+            {{ worker_status.processed }} posted &middot;
+            {{ worker_status.retries }} retried &middot;
+            {{ worker_status.failed }} failed
+            {% if worker_status.last_run %}
+            <br>Last run: {{ worker_status.last_run.strftime('%Y-%m-%d %H:%M UTC') }}
+            {% endif %}
           </div>
         </div>
       </div>

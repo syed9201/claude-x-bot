@@ -25,6 +25,7 @@ DEFAULT_PRIORITY = 5
 DEFAULT_MAX_ATTEMPTS = 3
 RETRY_BACKOFF_BASE_SECONDS = 30.0
 RETRY_BACKOFF_MAX_SECONDS = 900.0
+STALE_PROCESSING_THRESHOLD = timedelta(minutes=5)
 
 
 class QueueItemNotFoundError(Exception):
@@ -126,11 +127,14 @@ class QueueService:
         )
         return item
 
-    def fail(self, item_id: int, error: str) -> ReplyQueueItem:
+    def fail(self, item_id: int, error: str, *, min_delay_seconds: float = 0.0) -> ReplyQueueItem:
         """Record a failed processing attempt.
 
         Retries with exponential backoff while attempts remain; once `max_attempts` is
         reached, the item is dead-lettered (status=FAILED) instead of being rescheduled.
+        `min_delay_seconds` lets a caller enforce a longer wait than the default backoff
+        would give — e.g. an API's own rate-limit reset time — without changing the
+        retry/dead-letter bookkeeping.
         """
         item = self.get(item_id)
         latency_ms = self._latency_ms(item)
@@ -145,7 +149,7 @@ class QueueService:
                 f"attempts={item.attempts}/{item.max_attempts} latency={latency_ms:.0f}ms error={error!r}"
             )
         else:
-            backoff = self._backoff_seconds(item.attempts)
+            backoff = max(self._backoff_seconds(item.attempts), min_delay_seconds)
             item.status = QueueStatus.PENDING
             item.scheduled_at = datetime.now(timezone.utc) + timedelta(seconds=backoff)
             logger.warning(
@@ -157,6 +161,45 @@ class QueueService:
         self._db.commit()
         self._db.refresh(item)
         return item
+
+    def recover_stale_processing(
+        self, *, max_age: timedelta = STALE_PROCESSING_THRESHOLD, queue_type: QueueType | None = None
+    ) -> int:
+        """Reset items stuck in PROCESSING back to PENDING if claimed more than `max_age` ago.
+
+        A worker that crashes (or is killed) after claiming an item but before calling
+        `complete()`/`fail()` leaves it stranded in PROCESSING forever — this is the
+        recovery path for that, so a dead worker doesn't permanently orphan work. Resets
+        `started_at` but leaves `attempts` untouched, since this isn't counted as a failed
+        attempt (the item was never actually processed).
+        """
+        cutoff = datetime.now(timezone.utc) - max_age
+        stmt = select(ReplyQueueItem).where(
+            ReplyQueueItem.status == QueueStatus.PROCESSING,
+            ReplyQueueItem.started_at.is_not(None),
+            ReplyQueueItem.started_at <= cutoff,
+        )
+        if queue_type is not None:
+            stmt = stmt.where(ReplyQueueItem.queue_type == queue_type)
+
+        stale_items = list(self._db.scalars(stmt))
+        if not stale_items:
+            return 0
+
+        now = datetime.now(timezone.utc)
+        for item in stale_items:
+            age_seconds = (now - ensure_utc(item.started_at)).total_seconds()
+            logger.warning(
+                f"Queue recovery: id={item.id} queue_type={item.queue_type.value} stuck in processing "
+                f"for {age_seconds:.0f}s, resetting to pending"
+            )
+            item.status = QueueStatus.PENDING
+            item.started_at = None
+            item.last_error = f"Recovered from stale processing state (stuck for {age_seconds:.0f}s)"
+
+        self._db.commit()
+        logger.warning(f"Queue recovery: reset {len(stale_items)} stale processing item(s) to pending")
+        return len(stale_items)
 
     def retry(self, item_id: int) -> ReplyQueueItem:
         """Manually redrive a dead-lettered item back into pending processing."""
@@ -175,6 +218,30 @@ class QueueService:
 
         logger.info(f"Queue retry: id={item.id} queue_type={item.queue_type.value} manually redriven")
         return item
+
+    def retry_all_failed(self, *, queue_type: QueueType | None = None) -> int:
+        """Bulk-redrive every dead-lettered item back to pending, preserving `attempts` and
+        `last_error` (unlike `retry()`, which resets a single item's attempt count for a
+        fresh start). Backs the reply-worker control panel's "Retry Failed Items" action —
+        returns the number of items redriven.
+        """
+        stmt = select(ReplyQueueItem).where(ReplyQueueItem.status == QueueStatus.FAILED)
+        if queue_type is not None:
+            stmt = stmt.where(ReplyQueueItem.queue_type == queue_type)
+
+        items = list(self._db.scalars(stmt))
+        if not items:
+            return 0
+
+        now = datetime.now(timezone.utc)
+        for item in items:
+            item.status = QueueStatus.PENDING
+            item.scheduled_at = now
+        self._db.commit()
+
+        scope = queue_type.value if queue_type is not None else "all queue types"
+        logger.info(f"Queue bulk retry: reset {len(items)} failed item(s) to pending ({scope})")
+        return len(items)
 
     def delete(self, item_id: int) -> None:
         """Permanently remove a queue item."""

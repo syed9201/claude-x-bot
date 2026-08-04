@@ -32,10 +32,13 @@ def db() -> Generator[Session, None, None]:
 
 
 class _FakeClaudeService:
-    def __init__(self, text: str, *, tokens_input: int = 12, tokens_output: int = 24) -> None:
+    def __init__(
+        self, text: str, *, tokens_input: int = 12, tokens_output: int = 24, latency_ms: float = 275.0
+    ) -> None:
         self._text = text
         self._tokens_input = tokens_input
         self._tokens_output = tokens_output
+        self._latency_ms = latency_ms
         self.calls = 0
 
     def complete(self, *, system_prompt: str, user_prompt: str, max_tokens: int = 150) -> ClaudeCompletion:
@@ -46,6 +49,7 @@ class _FakeClaudeService:
             tokens_input=self._tokens_input,
             tokens_output=self._tokens_output,
             cost_estimate=0.001,
+            latency_ms=self._latency_ms,
         )
 
 
@@ -69,6 +73,7 @@ def test_generate_reply_persists_a_generated_draft_and_returns_it(db: Session) -
     assert draft.model == "claude-sonnet-5"
     assert draft.tokens_input == 12
     assert draft.tokens_output == 24
+    assert draft.latency_ms == 275.0
     assert draft.status == ReplyDraftStatus.PENDING
     assert "Chelsea sign a new striker." in draft.prompt
 

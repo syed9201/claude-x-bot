@@ -1,14 +1,23 @@
 """Admin dashboard: server-rendered HTML pages using Jinja2 + HTMX + Bootstrap 5."""
 
+import dataclasses
+from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 
 from app.core.logger import logger
 from app.core.templates import templates
 from app.models.reply_draft import ReplyDraftStatus
 from app.services.admin_service import AdminService, get_admin_service
+from app.services.analytics_service import (
+    RANGE_TODAY,
+    AnalyticsService,
+    InvalidDateRangeError,
+    analytics_to_csv,
+    get_analytics_service,
+)
 from app.services.approval_service import (
     ApprovalService,
     DraftNotFoundError,
@@ -16,12 +25,19 @@ from app.services.approval_service import (
     ReplyTooLongError,
     get_approval_service,
 )
+from app.models.reply_queue import QueueType
+from app.schemas.analytics import AnalyticsResponse
 from app.services.dashboard_service import DashboardService, get_dashboard_service
+from app.services.queue_service import QueueService, get_queue_service
+from app.services.reply_worker_service import get_worker_status
+from app.services.worker_activity_service import WorkerActivityService, get_worker_activity_service
+from app.services.worker_config_service import WorkerConfigService, get_worker_config_service
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 DEFAULT_APPROVER = "dashboard"
 DEFAULT_EDITOR = "dashboard"
+DEFAULT_OPERATOR = "dashboard"
 
 
 def _parse_status(status: str | None) -> ReplyDraftStatus | None:
@@ -32,6 +48,33 @@ def _parse_status(status: str | None) -> ReplyDraftStatus | None:
         return ReplyDraftStatus(status)
     except ValueError:
         return None
+
+
+def _parse_iso_date(value: str | None, *, field_name: str) -> date | None:
+    """Parse a `YYYY-MM-DD` query param, raising a 400 on anything unparseable."""
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid {field_name!r}: expected YYYY-MM-DD") from exc
+
+
+def _get_analytics_or_400(
+    analytics_service: AnalyticsService, range_key: str | None, start: str | None, end: str | None
+):
+    """Shared range/start/end resolution for every analytics route (page, fragment, JSON, export)."""
+    start_date = _parse_iso_date(start, field_name="start")
+    end_date = _parse_iso_date(end, field_name="end")
+    try:
+        return analytics_service.get_analytics(range_key or RANGE_TODAY, start_date, end_date)
+    except InvalidDateRangeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _charts_payload(analytics: object) -> dict:
+    """Plain-dict chart series for `tojson` - Chart.js's data source in the template."""
+    return dataclasses.asdict(analytics.charts)
 
 
 @router.get("", response_class=HTMLResponse)
@@ -48,6 +91,7 @@ async def dashboard_page(
         context={
             "active_page": "dashboard",
             "admin_dashboard": admin_service.get_dashboard(),
+            "worker_status": get_worker_status(),
             "replies": dashboard_service.list_recent_replies(),
         },
     )
@@ -92,13 +136,38 @@ async def queue_page(
 @router.get("/analytics", response_class=HTMLResponse)
 async def analytics_page(
     request: Request,
-    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+    analytics_service: Annotated[AnalyticsService, Depends(get_analytics_service)],
+    range: Annotated[str | None, Query()] = None,
+    start: Annotated[str | None, Query()] = None,
+    end: Annotated[str | None, Query()] = None,
 ) -> HTMLResponse:
-    """Analytics: aggregated, all-time reply and queue metrics."""
+    """Analytics: the production analytics dashboard - overview, Claude/X API/queue
+    metrics, and charts, filterable by Today / 7 Days / 30 Days / a custom range."""
+    analytics = _get_analytics_or_400(analytics_service, range, start, end)
     return templates.TemplateResponse(
         request=request,
         name="analytics.html",
-        context={"active_page": "analytics", "analytics": dashboard_service.get_analytics()},
+        context={
+            "active_page": "analytics",
+            "analytics": analytics,
+            "charts_data": _charts_payload(analytics),
+            "range": analytics.range,
+            "start": start or "",
+            "end": end or "",
+        },
+    )
+
+
+@router.get("/worker", response_class=HTMLResponse)
+async def worker_activity_page(
+    request: Request,
+    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+) -> HTMLResponse:
+    """Worker Activity: the last 100 reply-worker events."""
+    return templates.TemplateResponse(
+        request=request,
+        name="worker_activity.html",
+        context={"active_page": "worker", "events": dashboard_service.list_worker_events_view()},
     )
 
 
@@ -113,12 +182,31 @@ async def logs_page(request: Request) -> HTMLResponse:
 
 
 @router.get("/settings", response_class=HTMLResponse)
-async def settings_page(request: Request) -> HTMLResponse:
-    """Non-sensitive configuration overview."""
+async def settings_page(
+    request: Request,
+    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+) -> HTMLResponse:
+    """Non-sensitive configuration overview, plus the Reply Worker Controls panel."""
     return templates.TemplateResponse(
         request=request,
         name="settings.html",
-        context={"active_page": "settings", "settings": DashboardService.get_settings_view()},
+        context={
+            "active_page": "settings",
+            "settings": DashboardService.get_settings_view(),
+            "worker_control": dashboard_service.get_worker_control_view(),
+        },
+    )
+
+
+@router.get("/fragments/safety-banner", response_class=HTMLResponse)
+async def safety_banner_fragment(
+    request: Request,
+    config_service: Annotated[WorkerConfigService, Depends(get_worker_config_service)],
+) -> HTMLResponse:
+    """HTMX polling target: the site-wide SAFE MODE / LIVE MODE banner."""
+    config = config_service.get_config()
+    return templates.TemplateResponse(
+        request=request, name="partials/safety_banner.html", context={"dry_run": config.dry_run}
     )
 
 
@@ -129,7 +217,9 @@ async def cards_fragment(
 ) -> HTMLResponse:
     """HTMX polling target: the dashboard's status and statistics cards."""
     return templates.TemplateResponse(
-        request=request, name="partials/cards.html", context={"admin_dashboard": admin_service.get_dashboard()}
+        request=request,
+        name="partials/cards.html",
+        context={"admin_dashboard": admin_service.get_dashboard(), "worker_status": get_worker_status()},
     )
 
 
@@ -193,13 +283,65 @@ async def queue_fragment(
 @router.get("/fragments/analytics", response_class=HTMLResponse)
 async def analytics_fragment(
     request: Request,
-    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+    analytics_service: Annotated[AnalyticsService, Depends(get_analytics_service)],
+    range: Annotated[str | None, Query()] = None,
+    start: Annotated[str | None, Query()] = None,
+    end: Annotated[str | None, Query()] = None,
 ) -> HTMLResponse:
-    """HTMX polling target: the Analytics page's cards and breakdowns."""
+    """HTMX polling/filter target: the Analytics page's full metrics + charts panel."""
+    analytics = _get_analytics_or_400(analytics_service, range, start, end)
     return templates.TemplateResponse(
         request=request,
-        name="partials/analytics_cards.html",
-        context={"analytics": dashboard_service.get_analytics()},
+        name="partials/analytics_dashboard.html",
+        context={
+            "analytics": analytics,
+            "charts_data": _charts_payload(analytics),
+            "range": analytics.range,
+            "start": start or "",
+            "end": end or "",
+        },
+    )
+
+
+@router.get("/analytics/data", response_model=AnalyticsResponse)
+async def analytics_data(
+    analytics_service: Annotated[AnalyticsService, Depends(get_analytics_service)],
+    range: Annotated[str | None, Query()] = None,
+    start: Annotated[str | None, Query()] = None,
+    end: Annotated[str | None, Query()] = None,
+) -> AnalyticsResponse:
+    """Every dashboard metric in one response: overview, Claude, X API, queue, and charts."""
+    analytics = _get_analytics_or_400(analytics_service, range, start, end)
+    return AnalyticsResponse.model_validate(analytics, from_attributes=True)
+
+
+@router.get("/analytics/export")
+async def analytics_export(
+    analytics_service: Annotated[AnalyticsService, Depends(get_analytics_service)],
+    range: Annotated[str | None, Query()] = None,
+    start: Annotated[str | None, Query()] = None,
+    end: Annotated[str | None, Query()] = None,
+    format: Annotated[str, Query()] = "json",
+) -> Response:
+    """Export the current analytics range as a CSV or JSON file download."""
+    if format not in ("csv", "json"):
+        raise HTTPException(status_code=400, detail="format must be 'csv' or 'json'")
+
+    analytics = _get_analytics_or_400(analytics_service, range, start, end)
+    filename = f"analytics_{analytics.range}"
+
+    if format == "csv":
+        return Response(
+            content=analytics_to_csv(analytics),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'},
+        )
+
+    payload = AnalyticsResponse.model_validate(analytics, from_attributes=True)
+    return Response(
+        content=payload.model_dump_json(indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.json"'},
     )
 
 
@@ -208,6 +350,103 @@ async def logs_fragment(request: Request) -> HTMLResponse:
     """HTMX polling target: the log tail."""
     return templates.TemplateResponse(
         request=request, name="partials/log_lines.html", context={"lines": DashboardService.list_recent_logs()}
+    )
+
+
+@router.get("/fragments/worker-events", response_class=HTMLResponse)
+async def worker_events_fragment(
+    request: Request,
+    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+) -> HTMLResponse:
+    """HTMX polling target: the Worker Activity page's events table."""
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/worker_events_table.html",
+        context={"events": dashboard_service.list_worker_events_view()},
+    )
+
+
+@router.get("/fragments/worker-controls", response_class=HTMLResponse)
+async def worker_controls_fragment(
+    request: Request,
+    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+) -> HTMLResponse:
+    """HTMX polling/refresh target: the Settings page's Reply Worker Controls panel."""
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/worker_controls.html",
+        context={"worker_control": dashboard_service.get_worker_control_view()},
+    )
+
+
+@router.post("/worker/toggle-mode", response_class=HTMLResponse)
+async def worker_toggle_mode(
+    request: Request,
+    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+    config_service: Annotated[WorkerConfigService, Depends(get_worker_config_service)],
+) -> HTMLResponse:
+    """Flip dry-run/live mode from the Settings page, then re-render the controls panel."""
+    current = config_service.get_config()
+    config_service.set_dry_run(not current.dry_run, changed_by=DEFAULT_OPERATOR)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/worker_controls.html",
+        context={"worker_control": dashboard_service.get_worker_control_view()},
+    )
+
+
+@router.post("/worker/stop", response_class=HTMLResponse)
+async def worker_stop(
+    request: Request,
+    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+    config_service: Annotated[WorkerConfigService, Depends(get_worker_config_service)],
+) -> HTMLResponse:
+    """Emergency stop from the Settings page, then re-render the controls panel."""
+    config_service.pause(paused_by=DEFAULT_OPERATOR)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/worker_controls.html",
+        context={"worker_control": dashboard_service.get_worker_control_view()},
+    )
+
+
+@router.post("/worker/start", response_class=HTMLResponse)
+async def worker_start(
+    request: Request,
+    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+    config_service: Annotated[WorkerConfigService, Depends(get_worker_config_service)],
+) -> HTMLResponse:
+    """Resume the worker from the Settings page, then re-render the controls panel."""
+    config_service.resume(resumed_by=DEFAULT_OPERATOR)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/worker_controls.html",
+        context={"worker_control": dashboard_service.get_worker_control_view()},
+    )
+
+
+@router.post("/worker/retry-failed", response_class=HTMLResponse)
+async def worker_retry_failed(
+    request: Request,
+    dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+    queue_service: Annotated[QueueService, Depends(get_queue_service)],
+    config_service: Annotated[WorkerConfigService, Depends(get_worker_config_service)],
+    activity_service: Annotated[WorkerActivityService, Depends(get_worker_activity_service)],
+) -> HTMLResponse:
+    """Bulk-retry failed outgoing items from the Settings page, then re-render the controls panel."""
+    retried = queue_service.retry_all_failed(queue_type=QueueType.OUTGOING)
+    logger.info(f"Worker retry-failed: {retried} item(s) reset to pending, initiated by {DEFAULT_OPERATOR!r}")
+    activity_service.log(
+        action="retry_failed",
+        result="info",
+        mode=WorkerConfigService.mode_label(config_service.get_config()),
+        actor=DEFAULT_OPERATOR,
+        detail=f"{retried} item(s) reset to pending",
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/worker_controls.html",
+        context={"worker_control": dashboard_service.get_worker_control_view()},
     )
 
 

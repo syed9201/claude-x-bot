@@ -106,6 +106,7 @@ The API will be available at `http://localhost:8000`.
 | GET    | `/queue/failed` | Dead-lettered items (the DLQ) |
 | POST   | `/queue/retry/{id}` | Manually redrive a dead-lettered item back to pending |
 | DELETE | `/queue/{id}` | Permanently remove a queue item |
+| GET    | `/worker/status` | Reply worker running state and processed/failed/retry counts |
 | GET    | `/dashboard` | Admin dashboard: status cards + pending replies |
 | GET    | `/dashboard/queue` | Reply Queue page |
 | GET    | `/dashboard/logs` | Logs page |
@@ -318,36 +319,37 @@ Tweet ingested (monitor)  ──►  incoming queue
                                     │  ApprovalService    dashboard)
                                     ▼
                               outgoing queue
-                                    │  OutgoingWorker: post to X
+                                    │  ReplyWorkerService: post to X
                                     ▼
                                  posted
 ```
 
 - **Producers**: `MonitorController._ingest` enqueues every newly seen tweet
   onto `incoming`. `IncomingWorker` enqueues each generated draft onto
-  `approval`. `ApprovalService.approve()` enqueues the approved draft onto
-  `outgoing` (and marks its `approval` entry completed; `reject()` does the
-  same without an `outgoing` entry).
-- **Workers** (`app/workers/`): `incoming_worker.process_incoming_queue()`
-  claims `incoming` items, generates a Claude reply via `ReplyService`, and
-  either enqueues onto `approval` (success) or completes the item without
-  one (blocked by the safety filter — a final outcome, not a retryable
-  failure). `outgoing_worker.process_outgoing_queue()` claims `outgoing`
-  items, posts the draft's reply to X via `TwitterService.post_reply()`, and
-  sets the draft's status to `posted`.
+  `approval`. `ApprovalService.approve_reply()` enqueues the approved draft
+  onto `outgoing` (and marks its `approval` entry completed; `reject_reply()`
+  does the same without an `outgoing` entry).
+- **Workers**: `app/workers/incoming_worker.py::process_incoming_queue()`
+  claims a batch of `incoming` items, generates a Claude reply via
+  `ReplyService`, and either enqueues onto `approval` (success) or completes
+  the item without one (blocked by the safety filter — a final outcome, not
+  a retryable failure). The `outgoing` lane is drained by `ReplyWorkerService`
+  (see [X reply worker](#x-reply-worker) below) instead of a `workers/` module,
+  since it needed richer stats tracking than a plain function.
 - **Retries**: a failed item retries with exponential backoff
   (30s, 60s, 120s, ... capped at 15 minutes) up to `max_attempts` (default
-  3). Once exhausted, it's dead-lettered (`status=failed`) instead of being
-  rescheduled — visible at `GET /queue/failed` and redrivable with
-  `POST /queue/retry/{id}` (resets `attempts` to 0 and reschedules
-  immediately).
+  3), or longer if the failure carries its own minimum delay (e.g. an X API
+  rate limit's `Retry-After`). Once exhausted, it's dead-lettered
+  (`status=failed`) instead of being rescheduled — visible at
+  `GET /queue/failed` and redrivable with `POST /queue/retry/{id}` (resets
+  `attempts` to 0 and reschedules immediately).
 - **Concurrency**: `dequeue()` claims rows inside a transaction; on any
   dialect other than SQLite it uses `SELECT ... FOR UPDATE SKIP LOCKED` so
   multiple worker processes can safely drain the same lane without
   double-processing a row.
 - A scheduled job (`app/scheduler/jobs.py::process_reply_queues`) runs every
-  15 seconds and drives both the incoming and outgoing workers one batch at
-  a time (the approval lane has no automated worker — it's the
+  15 seconds: a batch of the incoming lane, then one single item from the
+  outgoing lane (the approval lane has no automated worker — it's the
   human-in-the-loop step).
 - Every enqueue, claim, completion, retry, and dead-letter is logged with
   latency and attempt count.
@@ -358,6 +360,47 @@ default 100, max 500). `GET /queue/stats` returns
 `GET /queue/failed` lists only dead-lettered items. `POST /queue/retry/{id}`
 returns `404` for an unknown id or `409` if the item isn't currently failed.
 `DELETE /queue/{id}` permanently removes an item regardless of status.
+
+## X reply worker
+
+`ReplyWorkerService` (`app/services/reply_worker_service.py`) is what actually
+posts approved replies to X. It reuses `QueueService` (to claim/complete/fail
+the `outgoing` lane) and `TwitterService` (to make the authenticated X API
+call) rather than re-implementing either — this is the only place they're
+orchestrated together for posting.
+
+- Every 15 seconds (the same `process_reply_queues` scheduler tick described
+  above), it claims and posts exactly **one** oldest-pending `outgoing` item —
+  deliberately one at a time rather than a batch, to stay gentle on X's rate
+  limits.
+- On success: the `ReplyDraft` is set to `posted`, with `posted_at`,
+  `tweet_reply_id` (the id of the newly created reply tweet), and
+  `x_response` (the relevant bits of X's response, as JSON) all persisted;
+  the queue item is marked `completed`.
+- On failure: a normal `TwitterServiceError` retries with the queue's usual
+  exponential backoff. A `TwitterRateLimitError` (X returned 429) instead
+  enforces at least the API's own `Retry-After`/`x-rate-limit-reset` as the
+  minimum wait (`QueueService.fail(..., min_delay_seconds=...)`), so a rate
+  limit is actually respected rather than retried too soon. Either way, once
+  `max_attempts` is exhausted the item is dead-lettered exactly like any other
+  queue failure.
+- **Crash safety**: once an item is claimed, every exception path — including
+  ones `TwitterService` doesn't wrap as `TwitterServiceError`, like an X OAuth
+  token that can no longer be refreshed — funnels through `fail()`. A claimed
+  item is guaranteed to end the tick `completed` or `failed`/retrying, never
+  stranded in `processing`.
+- **Stale-item recovery**: as a second line of defense (e.g. the process was
+  killed mid-item), `QueueService.recover_stale_processing()` runs at the
+  start of every `process_reply_queues` tick and resets any item that's been
+  `processing` for more than 5 minutes back to `pending` — across all lanes,
+  not just outgoing.
+- **`DRY_RUN`** (env var, default `false`): when set, the worker never calls
+  `TwitterService.post_reply()` — it logs what it would have posted and marks
+  the item `completed` directly. Useful for exercising the whole queue →
+  worker → dashboard pipeline locally without posting to a real X account.
+- Cumulative stats (`processed`, `failed`, `retries`, `last_run`, `running`)
+  are tracked in-process and exposed at `GET /worker/status` — the same shape
+  surfaces as the dashboard's **Reply Worker** status card.
 
 ## Admin dashboard
 

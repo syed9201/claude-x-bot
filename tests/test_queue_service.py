@@ -138,6 +138,28 @@ def test_fail_reschedules_with_backoff_while_attempts_remain(db: Session) -> Non
     assert ensure_utc(result.scheduled_at) > datetime.now(timezone.utc)
 
 
+def test_fail_respects_min_delay_seconds_when_longer_than_backoff(db: Session) -> None:
+    service = QueueService(db)
+    item = service.enqueue(QueueType.OUTGOING, tweet_id="1", max_attempts=3)
+    service.dequeue(QueueType.OUTGOING, limit=10)
+
+    result = service.fail(item.id, "rate limited", min_delay_seconds=500.0)
+
+    assert result.status == QueueStatus.PENDING
+    assert (ensure_utc(result.scheduled_at) - datetime.now(timezone.utc)).total_seconds() >= 490
+
+
+def test_fail_ignores_min_delay_seconds_when_shorter_than_backoff(db: Session) -> None:
+    service = QueueService(db)
+    item = service.enqueue(QueueType.OUTGOING, tweet_id="1", max_attempts=3)
+    service.dequeue(QueueType.OUTGOING, limit=10)
+
+    result = service.fail(item.id, "network timeout", min_delay_seconds=1.0)
+
+    # Default backoff (30s for the first retry) still wins over a smaller min_delay_seconds.
+    assert (ensure_utc(result.scheduled_at) - datetime.now(timezone.utc)).total_seconds() >= 25
+
+
 def test_fail_dead_letters_after_max_attempts(db: Session) -> None:
     service = QueueService(db)
     item = service.enqueue(QueueType.OUTGOING, tweet_id="1", max_attempts=2)
@@ -170,6 +192,69 @@ def test_retry_redrives_a_dead_lettered_item(db: Session) -> None:
     assert result.status == QueueStatus.PENDING
     assert result.attempts == 0
     assert result.last_error is None
+
+
+def test_retry_all_failed_resets_every_failed_item_and_preserves_attempts(db: Session) -> None:
+    service = QueueService(db)
+    dead1 = service.enqueue(QueueType.OUTGOING, tweet_id="1", max_attempts=1)
+    dead2 = service.enqueue(QueueType.OUTGOING, tweet_id="2", max_attempts=1)
+    service.dequeue(QueueType.OUTGOING, limit=10)
+    service.fail(dead1.id, "boom 1")
+    service.fail(dead2.id, "boom 2")
+    still_pending = service.enqueue(QueueType.OUTGOING, tweet_id="3", max_attempts=1)
+
+    retried = service.retry_all_failed(queue_type=QueueType.OUTGOING)
+
+    assert retried == 2
+    refreshed1 = service.get(dead1.id)
+    refreshed2 = service.get(dead2.id)
+    assert refreshed1.status == QueueStatus.PENDING
+    assert refreshed2.status == QueueStatus.PENDING
+    # Unlike retry(), the bulk redrive preserves the attempt count and error history.
+    assert refreshed1.attempts == 1
+    assert refreshed1.last_error == "boom 1"
+    assert service.get(still_pending.id).status == QueueStatus.PENDING
+
+
+def test_retry_all_failed_returns_zero_when_nothing_is_failed(db: Session) -> None:
+    service = QueueService(db)
+    service.enqueue(QueueType.OUTGOING, tweet_id="1")
+
+    retried = service.retry_all_failed(queue_type=QueueType.OUTGOING)
+
+    assert retried == 0
+
+
+def test_retry_all_failed_respects_queue_type_filter(db: Session) -> None:
+    service = QueueService(db)
+    outgoing_dead = service.enqueue(QueueType.OUTGOING, tweet_id="1", max_attempts=1)
+    incoming_dead = service.enqueue(QueueType.INCOMING, tweet_id="2", max_attempts=1)
+    service.dequeue(QueueType.OUTGOING, limit=10)
+    service.dequeue(QueueType.INCOMING, limit=10)
+    service.fail(outgoing_dead.id, "boom")
+    service.fail(incoming_dead.id, "boom")
+
+    retried = service.retry_all_failed(queue_type=QueueType.OUTGOING)
+
+    assert retried == 1
+    assert service.get(outgoing_dead.id).status == QueueStatus.PENDING
+    assert service.get(incoming_dead.id).status == QueueStatus.FAILED
+
+
+def test_retry_all_failed_without_queue_type_covers_every_lane(db: Session) -> None:
+    service = QueueService(db)
+    outgoing_dead = service.enqueue(QueueType.OUTGOING, tweet_id="1", max_attempts=1)
+    incoming_dead = service.enqueue(QueueType.INCOMING, tweet_id="2", max_attempts=1)
+    service.dequeue(QueueType.OUTGOING, limit=10)
+    service.dequeue(QueueType.INCOMING, limit=10)
+    service.fail(outgoing_dead.id, "boom")
+    service.fail(incoming_dead.id, "boom")
+
+    retried = service.retry_all_failed()
+
+    assert retried == 2
+    assert service.get(outgoing_dead.id).status == QueueStatus.PENDING
+    assert service.get(incoming_dead.id).status == QueueStatus.PENDING
 
 
 def test_retry_raises_when_item_is_not_failed(db: Session) -> None:
@@ -264,3 +349,65 @@ def test_find_latest_by_reply_returns_none_when_no_match(db: Session) -> None:
     service = QueueService(db)
 
     assert service.find_latest_by_reply(QueueType.APPROVAL, 1) is None
+
+
+def test_recover_stale_processing_resets_items_older_than_max_age(db: Session) -> None:
+    service = QueueService(db)
+    item = service.enqueue(QueueType.OUTGOING, tweet_id="1")
+    service.dequeue(QueueType.OUTGOING, limit=10)
+
+    stale_row = db.get(ReplyQueueItem, item.id)
+    stale_row.started_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+    db.commit()
+
+    recovered = service.recover_stale_processing(max_age=timedelta(minutes=5))
+
+    assert recovered == 1
+    refreshed = service.get(item.id)
+    assert refreshed.status == QueueStatus.PENDING
+    assert refreshed.started_at is None
+    assert "stale processing" in refreshed.last_error
+    assert refreshed.attempts == 0  # not counted as a failed attempt
+
+
+def test_recover_stale_processing_leaves_recent_processing_items_alone(db: Session) -> None:
+    service = QueueService(db)
+    item = service.enqueue(QueueType.OUTGOING, tweet_id="1")
+    service.dequeue(QueueType.OUTGOING, limit=10)
+
+    recovered = service.recover_stale_processing(max_age=timedelta(minutes=5))
+
+    assert recovered == 0
+    refreshed = service.get(item.id)
+    assert refreshed.status == QueueStatus.PROCESSING
+
+
+def test_recover_stale_processing_ignores_non_processing_items(db: Session) -> None:
+    service = QueueService(db)
+    item = service.enqueue(QueueType.OUTGOING, tweet_id="1")
+    # Never dequeued, so it's PENDING, not PROCESSING - must not be touched.
+
+    recovered = service.recover_stale_processing(max_age=timedelta(minutes=0))
+
+    assert recovered == 0
+    refreshed = service.get(item.id)
+    assert refreshed.status == QueueStatus.PENDING
+
+
+def test_recover_stale_processing_can_filter_by_queue_type(db: Session) -> None:
+    service = QueueService(db)
+    outgoing_item = service.enqueue(QueueType.OUTGOING, tweet_id="1")
+    incoming_item = service.enqueue(QueueType.INCOMING, tweet_id="2")
+    service.dequeue(QueueType.OUTGOING, limit=10)
+    service.dequeue(QueueType.INCOMING, limit=10)
+
+    old = datetime.now(timezone.utc) - timedelta(minutes=10)
+    db.get(ReplyQueueItem, outgoing_item.id).started_at = old
+    db.get(ReplyQueueItem, incoming_item.id).started_at = old
+    db.commit()
+
+    recovered = service.recover_stale_processing(max_age=timedelta(minutes=5), queue_type=QueueType.OUTGOING)
+
+    assert recovered == 1
+    assert service.get(outgoing_item.id).status == QueueStatus.PENDING
+    assert service.get(incoming_item.id).status == QueueStatus.PROCESSING

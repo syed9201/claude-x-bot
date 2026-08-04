@@ -18,7 +18,10 @@ from app.scheduler.scheduler import scheduler
 from app.services.claude_service import DEFAULT_CLAUDE_MODEL
 from app.services.monitor_service import DEFAULT_RULES, get_monitor_controller
 from app.services.queue_service import QueueService
+from app.services.reply_worker_service import get_worker_status
 from app.services.token_manager import X_PROVIDER
+from app.services.worker_activity_service import WorkerActivityService
+from app.services.worker_config_service import WorkerConfigService
 from app.utils.datetime import ensure_utc
 
 LOG_FILE_PATH = Path("logs") / "app.log"
@@ -97,29 +100,6 @@ class ReplyQueueItemView:
 
 
 @dataclass
-class ReplyStatusBreakdown:
-    """Reply draft counts by status, for the Analytics page."""
-
-    pending: int
-    approved: int
-    rejected: int
-    posted: int
-
-
-@dataclass
-class AnalyticsView:
-    """Aggregated, all-time reply and queue metrics for the Analytics page."""
-
-    total_drafts: int
-    status_breakdown: ReplyStatusBreakdown
-    total_tokens_input: int
-    total_tokens_output: int
-    total_cost_estimate: float
-    generated_today_count: int
-    queue_stats: dict[str, int]
-
-
-@dataclass
 class MonitorRuleView:
     """A single monitor rule, projected for display on the Settings page."""
 
@@ -143,6 +123,40 @@ class SettingsView:
     monitor_rules: list[MonitorRuleView]
 
 
+@dataclass
+class WorkerControlView:
+    """The reply worker's runtime state, for the Settings page's Reply Worker Controls
+    section: mode/pause config, live run stats, queue status, and the last real post."""
+
+    running: bool
+    paused: bool
+    dry_run: bool
+    mode_label: str
+    queue_stats: dict[str, int]
+    last_run: str | None
+    last_successful_post: str | None
+    processed: int
+    failed: int
+    retries: int
+    updated_by: str | None
+    paused_by: str | None
+    paused_at: str | None
+
+
+@dataclass
+class WorkerEventView:
+    """A single reply-worker activity event, projected for display on /dashboard/worker."""
+
+    id: int
+    created_at: str
+    action: str
+    tweet_id: str | None
+    result: str
+    duration_ms: str
+    mode: str
+    error: str | None
+
+
 def _extract_tweet_text(prompt: str) -> str:
     """Pull the original tweet text back out of a stored prompt (PromptBuilder always
     starts the user prompt with "Tweet: <text>"), avoiding a second query per draft."""
@@ -163,6 +177,8 @@ class DashboardService:
     def __init__(self, db: Session) -> None:
         self._db = db
         self._queue_service = QueueService(db)
+        self._worker_config_service = WorkerConfigService(db)
+        self._worker_activity_service = WorkerActivityService(db)
 
     def get_summary(self) -> DashboardSummary:
         """Build the data behind the dashboard's status cards."""
@@ -188,32 +204,6 @@ class DashboardService:
             rejected_count=self._count_drafts(ReplyDraftStatus.REJECTED),
             posted_count=self._count_drafts(ReplyDraftStatus.POSTED),
             generated_today_count=self._generated_today_count(),
-        )
-
-    def get_analytics(self) -> AnalyticsView:
-        """Build aggregated, all-time reply and queue metrics for the Analytics page."""
-        total_drafts, total_tokens_input, total_tokens_output, total_cost_estimate = self._db.execute(
-            select(
-                func.count(),
-                func.coalesce(func.sum(ReplyDraft.tokens_input), 0),
-                func.coalesce(func.sum(ReplyDraft.tokens_output), 0),
-                func.coalesce(func.sum(ReplyDraft.cost_estimate), 0.0),
-            ).select_from(ReplyDraft)
-        ).one()
-
-        return AnalyticsView(
-            total_drafts=total_drafts,
-            status_breakdown=ReplyStatusBreakdown(
-                pending=self._count_drafts(ReplyDraftStatus.PENDING),
-                approved=self._count_drafts(ReplyDraftStatus.APPROVED),
-                rejected=self._count_drafts(ReplyDraftStatus.REJECTED),
-                posted=self._count_drafts(ReplyDraftStatus.POSTED),
-            ),
-            total_tokens_input=int(total_tokens_input),
-            total_tokens_output=int(total_tokens_output),
-            total_cost_estimate=float(total_cost_estimate),
-            generated_today_count=self._generated_today_count(),
-            queue_stats=self._queue_service.stats(),
         )
 
     def _count_drafts(self, status: ReplyDraftStatus) -> int:
@@ -311,6 +301,49 @@ class DashboardService:
 
         lines = raw.decode("utf-8", errors="replace").splitlines()
         return lines[-max_lines:]
+
+    def get_worker_control_view(self) -> WorkerControlView:
+        """Build the Settings page's Reply Worker Controls section: mode, pause state,
+        live run stats, queue status, and the last real (non-dry-run) successful post."""
+        config = self._worker_config_service.get_config()
+        stats = get_worker_status()
+
+        last_successful_post = self._db.scalar(
+            select(func.max(ReplyDraft.posted_at)).where(ReplyDraft.status == ReplyDraftStatus.POSTED)
+        )
+
+        return WorkerControlView(
+            running=stats.running,
+            paused=config.paused,
+            dry_run=config.dry_run,
+            mode_label=WorkerConfigService.mode_label(config),
+            queue_stats=self._queue_service.stats(),
+            last_run=_format_timestamp(stats.last_run) if stats.last_run else None,
+            last_successful_post=_format_timestamp(last_successful_post) if last_successful_post else None,
+            processed=stats.processed,
+            failed=stats.failed,
+            retries=stats.retries,
+            updated_by=config.updated_by,
+            paused_by=config.paused_by,
+            paused_at=_format_timestamp(config.paused_at) if config.paused_at else None,
+        )
+
+    def list_worker_events_view(self, limit: int = 100) -> list[WorkerEventView]:
+        """Return the last `limit` reply-worker activity events, for /dashboard/worker."""
+        events = self._worker_activity_service.list_recent(limit=limit)
+        return [
+            WorkerEventView(
+                id=event.id,
+                created_at=_format_timestamp(event.created_at),
+                action=event.action,
+                tweet_id=event.tweet_id,
+                result=event.result,
+                duration_ms=f"{event.duration_ms:.0f} ms" if event.duration_ms is not None else "—",
+                mode=event.mode,
+                error=event.error,
+            )
+            for event in events
+        ]
 
     @staticmethod
     def get_settings_view() -> SettingsView:

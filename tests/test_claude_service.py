@@ -93,6 +93,7 @@ def test_complete_returns_parsed_completion_on_success() -> None:
     assert completion.tokens_input == 10
     assert completion.tokens_output == 20
     assert completion.cost_estimate > 0
+    assert completion.latency_ms > 0
     assert len(fake_http.calls) == 1
     assert fake_http.calls[0]["url"] == ANTHROPIC_MESSAGES_URL
     assert fake_http.calls[0]["headers"]["x-api-key"] == "test-key"

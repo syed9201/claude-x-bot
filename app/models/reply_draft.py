@@ -31,6 +31,7 @@ class ReplyDraft(Base):
     tokens_input: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     tokens_output: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cost_estimate: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[ReplyDraftStatus] = mapped_column(
         Enum(ReplyDraftStatus, native_enum=False, length=20),
         default=ReplyDraftStatus.PENDING,
@@ -42,6 +43,9 @@ class ReplyDraft(Base):
     edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     edited_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tweet_reply_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    x_response: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

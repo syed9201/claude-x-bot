@@ -1,0 +1,82 @@
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-lg-4">
+    <div class="small text-body-secondary">Worker Status</div>
+    <div class="fw-semibold">
+      {% if worker_control.paused %}
+        <span class="badge text-bg-danger">Paused</span>
+      {% elif worker_control.running %}
+        <span class="badge text-bg-success">Running</span>
+      {% else %}
+        <span class="badge text-bg-secondary">Idle</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-4">
+    <div class="small text-body-secondary">Current Mode</div>
+    <div class="fw-semibold">
+      <span class="badge text-bg-{{ 'warning' if worker_control.dry_run else 'danger' }}">
+        {{ 'Dry Run' if worker_control.dry_run else 'Live Posting' }}
+      </span>
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-4">
+    <div class="small text-body-secondary">Queue Status</div>
+    <div class="fw-semibold">
+      {{ worker_control.queue_stats.pending }} pending &middot;
+      {{ worker_control.queue_stats.processing }} processing &middot;
+      {{ worker_control.queue_stats.completed }} completed &middot;
+      {{ worker_control.queue_stats.failed }} failed
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-4">
+    <div class="small text-body-secondary">Last Worker Run</div>
+    <div class="fw-semibold">{{ worker_control.last_run or 'Never' }}</div>
+  </div>
+  <div class="col-sm-6 col-lg-4">
+    <div class="small text-body-secondary">Last Successful Post</div>
+    <div class="fw-semibold">{{ worker_control.last_successful_post or 'Never' }}</div>
+  </div>
+</div>
+
+<hr>
+
+<div class="d-flex flex-wrap align-items-center gap-3">
+  <div class="form-check form-switch mb-0">
+    <input class="form-check-input" type="checkbox" role="switch" id="dryRunToggle"
+           {% if worker_control.dry_run %}checked{% endif %}
+           hx-post="/dashboard/worker/toggle-mode"
+           hx-target="#worker-controls-container" hx-swap="innerHTML"
+           hx-confirm="{% if worker_control.dry_run %}Switch to LIVE posting? Approved replies will start being posted to X.{% else %}Switch to Dry Run mode? Live posting will stop.{% endif %}">
+    <label class="form-check-label" for="dryRunToggle">Live Posting</label>
+  </div>
+
+  <button type="button" class="btn btn-danger"
+          {% if worker_control.paused %}disabled{% endif %}
+          hx-post="/dashboard/worker/stop"
+          hx-target="#worker-controls-container" hx-swap="innerHTML"
+          hx-confirm="Stop the reply worker? Outgoing posting will pause immediately." title="Emergency stop">
+    <i class="bi bi-stop-circle-fill me-1"></i>STOP WORKER
+  </button>
+
+  <button type="button" class="btn btn-success"
+          {% if not worker_control.paused %}disabled{% endif %}
+          hx-post="/dashboard/worker/start"
+          hx-target="#worker-controls-container" hx-swap="innerHTML" title="Resume worker">
+    <i class="bi bi-play-circle-fill me-1"></i>START WORKER
+  </button>
+
+  <button type="button" class="btn btn-outline-secondary"
+          {% if worker_control.queue_stats.failed == 0 %}disabled{% endif %}
+          hx-post="/dashboard/worker/retry-failed"
+          hx-target="#worker-controls-container" hx-swap="innerHTML"
+          hx-confirm="Retry all {{ worker_control.queue_stats.failed }} failed outgoing item(s)?"
+          title="Retry failed items">
+    <i class="bi bi-arrow-clockwise me-1"></i>Retry Failed Items
+  </button>
+</div>
+
+{% if worker_control.paused %}
+<p class="text-body-secondary small mt-3 mb-0">
+  Paused by {{ worker_control.paused_by or 'unknown' }} at {{ worker_control.paused_at }}.
+</p>
+{% endif %}

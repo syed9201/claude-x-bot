@@ -63,6 +63,7 @@ class ClaudeCompletion:
     tokens_input: int
     tokens_output: int
     cost_estimate: float
+    latency_ms: float = 0.0
 
 
 @dataclass
@@ -173,7 +174,7 @@ class ClaudeService:
             latency_ms = (time.perf_counter() - request_start) * 1000
 
             if response.status_code == 200:
-                completion = self._parse_completion(response.json())
+                completion = self._parse_completion(response.json(), latency_ms=latency_ms)
                 logger.info(
                     f"Claude request succeeded in {latency_ms:.0f}ms: "
                     f"tokens_input={completion.tokens_input}, tokens_output={completion.tokens_output}, "
@@ -253,7 +254,7 @@ class ClaudeService:
         )
 
     @staticmethod
-    def _parse_completion(payload: dict[str, object]) -> ClaudeCompletion:
+    def _parse_completion(payload: dict[str, object], *, latency_ms: float = 0.0) -> ClaudeCompletion:
         content_blocks = payload.get("content", [])
         text = "".join(
             block.get("text", "")  # type: ignore[union-attr]
@@ -276,6 +277,7 @@ class ClaudeService:
             tokens_input=tokens_input,
             tokens_output=tokens_output,
             cost_estimate=cost_estimate,
+            latency_ms=latency_ms,
         )
 
 

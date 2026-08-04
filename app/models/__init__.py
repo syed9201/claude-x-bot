@@ -11,6 +11,8 @@ from app.models.reply import Reply
 from app.models.reply_draft import ReplyDraft, ReplyDraftStatus
 from app.models.reply_queue import QueueStatus, QueueType, ReplyQueueItem
 from app.models.tweet import ReplyStatus, Tweet
+from app.models.worker_config import WorkerConfig
+from app.models.worker_event import WorkerEvent
 
 __all__ = [
     "Base",
@@ -24,4 +26,6 @@ __all__ = [
     "ReplyQueueItem",
     "ReplyStatus",
     "Tweet",
+    "WorkerConfig",
+    "WorkerEvent",
 ]

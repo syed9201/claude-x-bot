@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Worker Activity · Claude X Bot{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Worker Activity</h1>
+<p class="text-body-secondary">Last 100 reply-worker events: claims, posts, retries, dead-letters, mode changes, and start/stop actions.</p>
+
+<div class="card shadow-sm">
+  <div class="card-body p-0" id="worker-events-container"
+       hx-get="/dashboard/fragments/worker-events" hx-trigger="every 15s" hx-swap="innerHTML">
+    {% include "partials/worker_events_table.html" %}
+  </div>
+</div>
+{% endblock %}

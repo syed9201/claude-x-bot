@@ -54,6 +54,7 @@ class ReplyService:
             tokens_input=completion.tokens_input,
             tokens_output=completion.tokens_output,
             cost_estimate=completion.cost_estimate,
+            latency_ms=completion.latency_ms,
             status=status,
         )
         self._db.add(draft)
