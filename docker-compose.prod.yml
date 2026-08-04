@@ -1,0 +1,114 @@
+# Production stack for Claude X Bot: the FastAPI app behind Nginx (reverse proxy,
+# gzip, static caching, security headers) with TLS via Let's Encrypt / Certbot.
+#
+# This is additive infrastructure on top of Sprint 11A's docker-compose.yml - it
+# does not change how the application container behaves (same Dockerfile.prod,
+# byte-for-byte the same runtime contract as docker/Dockerfile). It reuses the
+# exact same named data volumes as docker-compose.yml (claude-x-bot-sqlite-data,
+# claude-x-bot-logs) so switching from the base setup to this one does not lose
+# any existing data.
+#
+# Do NOT run this alongside docker-compose.yml against the same X account at the
+# same time - both would run their own in-process scheduler and duplicate every
+# reply post. Pick one. See docs/DEPLOYMENT.md.
+#
+# First-time HTTPS setup requires a manual certificate bootstrap step before
+# Nginx's HTTPS server block has a real certificate to serve - see docs/HTTPS.md.
+# This file alone does not obtain a certificate or contact Let's Encrypt.
+
+services:
+  claude-x-bot:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    image: claude-x-bot:prod
+    container_name: claude-x-bot
+    restart: unless-stopped
+    # Loopback-only - lets an operator on the host itself curl the app directly
+    # for debugging without going through Nginx. Not reachable from outside the
+    # host; the public entrypoint is Nginx on 80/443 below.
+    ports:
+      - "127.0.0.1:8000:8000"
+    expose:
+      - "8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/app.db
+    volumes:
+      - sqlite_data:/app/data
+      - app_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - claude-x-bot-net
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: claude-x-bot-nginx
+    restart: unless-stopped
+    depends_on:
+      claude-x-bot:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./app/static:/usr/share/nginx/static:ro
+      - letsencrypt_certs:/etc/letsencrypt:ro
+      - certbot_webroot:/var/www/certbot:ro
+      - nginx_logs:/var/log/nginx
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - claude-x-bot-net
+
+  # Periodic Let's Encrypt renewal. Initial certificate issuance is a one-off
+  # manual step (docs/HTTPS.md) - this service only keeps an existing
+  # certificate renewed. Certbot itself no-ops unless a cert is within 30 days
+  # of expiry, so a 12h check loop (its own documented recommendation for
+  # Docker deployments) is safe to leave running indefinitely.
+  certbot:
+    image: certbot/certbot:latest
+    container_name: claude-x-bot-certbot
+    restart: unless-stopped
+    volumes:
+      - letsencrypt_certs:/etc/letsencrypt
+      - certbot_webroot:/var/www/certbot
+    entrypoint: >
+      sh -c "trap exit TERM;
+      while :; do
+        certbot renew --webroot -w /var/www/certbot --quiet;
+        sleep 12h & wait $${!};
+      done;"
+    networks:
+      - claude-x-bot-net
+
+networks:
+  claude-x-bot-net:
+    name: claude-x-bot-net
+    driver: bridge
+
+volumes:
+  # Same names as docker-compose.yml (Sprint 11A) - intentional, so existing
+  # data carries over if you move from the base setup to this one.
+  sqlite_data:
+    name: claude-x-bot-sqlite-data
+  app_logs:
+    name: claude-x-bot-logs
+  letsencrypt_certs:
+    name: claude-x-bot-letsencrypt
+  certbot_webroot:
+    name: claude-x-bot-certbot-webroot
+  nginx_logs:
+    name: claude-x-bot-nginx-logs

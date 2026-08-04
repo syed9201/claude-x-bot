@@ -36,9 +36,12 @@ htmlcov
 .ruff_cache
 scripts
 docker-compose.yml
+docker-compose.prod.yml
+docker-compose.local-nginx.yml
 docker-compose.override.yml
 startup.sh
 startup.bat
+nginx/
 .idea
 *.swp
 .DS_Store
