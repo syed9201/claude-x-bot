@@ -1,0 +1,60 @@
+{% if accounts %}
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Username</th>
+        <th>Display Name</th>
+        <th>Status</th>
+        <th>Polling Interval</th>
+        <th>Priority</th>
+        <th>Last Seen Tweet</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for account in accounts %}
+      <tr>
+        <td>@{{ account.username }}</td>
+        <td>{{ account.display_name }}</td>
+        <td>
+          <span class="badge text-bg-{{ 'success' if account.enabled else 'secondary' }}">
+            {{ 'Enabled' if account.enabled else 'Disabled' }}
+          </span>
+        </td>
+        <td>
+          <form class="d-flex gap-1 align-items-center"
+                hx-post="/dashboard/football/accounts/{{ account.id }}/interval"
+                hx-target="#football-accounts-container" hx-swap="innerHTML">
+            <input type="number" min="5" name="polling_interval_seconds" value="{{ account.polling_interval_seconds }}"
+                   class="form-control form-control-sm" style="width: 5.5rem;">
+            <button type="submit" class="btn btn-sm btn-outline-secondary" title="Save interval">
+              <i class="bi bi-check-lg"></i>
+            </button>
+          </form>
+        </td>
+        <td>{{ account.priority }}</td>
+        <td class="small text-body-secondary">{{ account.last_seen_tweet_id or '—' }}</td>
+        <td class="text-nowrap">
+          <button type="button" class="btn btn-sm btn-outline-{{ 'warning' if account.enabled else 'success' }}"
+                  hx-post="/dashboard/football/accounts/{{ account.id }}/toggle"
+                  hx-target="#football-accounts-container" hx-swap="innerHTML"
+                  title="{{ 'Disable' if account.enabled else 'Enable' }}">
+            <i class="bi bi-{{ 'pause-fill' if account.enabled else 'play-fill' }}"></i>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-danger"
+                  hx-post="/dashboard/football/accounts/{{ account.id }}/delete"
+                  hx-target="#football-accounts-container" hx-swap="innerHTML"
+                  hx-confirm="Remove @{{ account.username }} from monitored accounts?"
+                  title="Remove">
+            <i class="bi bi-trash"></i>
+          </button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary mb-0">No monitored accounts configured.</p>
+{% endif %}

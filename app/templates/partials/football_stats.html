@@ -1,0 +1,73 @@
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  <div class="col">
+    <div class="card h-100 shadow-sm">
+      <div class="card-body">
+        <div class="small text-body-secondary">Total Monitored Accounts</div>
+        <div class="fs-4 fw-semibold">{{ stats.total_monitored_accounts }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 shadow-sm">
+      <div class="card-body">
+        <div class="small text-body-secondary">Online Accounts</div>
+        <div class="fs-4 fw-semibold">{{ stats.online_accounts }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 shadow-sm">
+      <div class="card-body">
+        <div class="small text-body-secondary">Tweets Collected Today</div>
+        <div class="fs-4 fw-semibold">{{ stats.tweets_collected_today }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 shadow-sm">
+      <div class="card-body">
+        <div class="small text-body-secondary">Keyword Matches Today</div>
+        <div class="fs-4 fw-semibold">{{ stats.keyword_matches_today }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 shadow-sm">
+      <div class="card-body">
+        <div class="small text-body-secondary">Queue Injected Today</div>
+        <div class="fs-4 fw-semibold">{{ stats.queue_injected_today }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 shadow-sm">
+      <div class="card-body">
+        <div class="small text-body-secondary">Last API Call</div>
+        <div class="fw-semibold">{{ stats.last_api_call_at.strftime('%H:%M:%S UTC') if stats.last_api_call_at else 'Never' }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 shadow-sm">
+      <div class="card-body">
+        <div class="small text-body-secondary">Rate Limit (remaining/limit)</div>
+        <div class="fw-semibold">{{ stats.rate_limit or 'Unknown' }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card h-100 shadow-sm">
+      <div class="card-body">
+        <div class="small text-body-secondary">Last Collected Tweet</div>
+        {% if stats.last_collected_tweet %}
+        <div class="fw-semibold text-truncate" title="{{ stats.last_collected_tweet.text or '' }}">
+          @{{ stats.last_collected_tweet.account_username or 'unknown' }}: {{ stats.last_collected_tweet.text or stats.last_collected_tweet.tweet_id }}
+        </div>
+        <div class="small text-body-secondary">{{ stats.last_collected_tweet.collected_at.strftime('%H:%M:%S UTC') }}</div>
+        {% else %}
+        <div class="fw-semibold">None yet</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>

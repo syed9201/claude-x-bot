@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Football Monitoring · Claude X Bot{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+  <h1 class="h3 mb-0"><i class="bi bi-dribbble me-1"></i>Football Monitoring</h1>
+  <button type="button" class="btn btn-primary"
+          hx-post="/dashboard/football/collect"
+          hx-target="#football-stats-container" hx-swap="innerHTML"
+          hx-indicator="#collect-indicator">
+    <i class="bi bi-lightning-charge-fill me-1"></i>Run Collection Now
+    <span id="collect-indicator" class="spinner-border spinner-border-sm ms-1 htmx-indicator" role="status"></span>
+  </button>
+</div>
+
+<div id="football-stats-container"
+     hx-get="/dashboard/football/fragments/stats" hx-trigger="every 15s" hx-swap="innerHTML">
+  {% include "partials/football_stats.html" %}
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-people me-1"></i>Monitored Accounts</div>
+      <div class="card-body">
+        <form class="row row-cols-auto g-2 align-items-end mb-3"
+              hx-post="/dashboard/football/accounts/add"
+              hx-target="#football-accounts-container" hx-swap="innerHTML">
+          <div class="col">
+            <label class="form-label small mb-1" for="newAccountUsername">Username</label>
+            <input class="form-control form-control-sm" id="newAccountUsername" name="username"
+                   placeholder="FabrizioRomano" required>
+          </div>
+          <div class="col">
+            <label class="form-label small mb-1" for="newAccountDisplayName">Display name</label>
+            <input class="form-control form-control-sm" id="newAccountDisplayName" name="display_name"
+                   placeholder="Fabrizio Romano" required>
+          </div>
+          <div class="col">
+            <label class="form-label small mb-1" for="newAccountInterval">Polling interval (s)</label>
+            <input type="number" min="5" class="form-control form-control-sm" id="newAccountInterval"
+                   name="polling_interval_seconds" placeholder="60">
+          </div>
+          <div class="col">
+            <button type="submit" class="btn btn-sm btn-outline-primary">
+              <i class="bi bi-plus-circle me-1"></i>Add Account
+            </button>
+          </div>
+        </form>
+
+        <div id="football-accounts-container"
+             hx-get="/dashboard/football/fragments/accounts" hx-trigger="every 30s" hx-swap="innerHTML">
+          {% include "partials/football_accounts_table.html" %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-tags me-1"></i>Keywords</div>
+      <div class="card-body">
+        <form class="row row-cols-auto g-2 align-items-end mb-3"
+              hx-post="/dashboard/football/keywords/add"
+              hx-target="#football-keywords-container" hx-swap="innerHTML">
+          <div class="col">
+            <label class="form-label small mb-1" for="newKeyword">Keyword</label>
+            <input class="form-control form-control-sm" id="newKeyword" name="keyword"
+                   placeholder="Here We Go" required>
+          </div>
+          <div class="col">
+            <label class="form-label small mb-1" for="newKeywordCategory">Category</label>
+            <select class="form-select form-select-sm" id="newKeywordCategory" name="category">
+              <option value="transfer">Transfer</option>
+              <option value="competition">Competition</option>
+              <option value="player">Player</option>
+              <option value="club">Club</option>
+            </select>
+          </div>
+          <div class="col">
+            <button type="submit" class="btn btn-sm btn-outline-primary">
+              <i class="bi bi-plus-circle me-1"></i>Add Keyword
+            </button>
+          </div>
+        </form>
+
+        <div id="football-keywords-container" style="max-height: 480px; overflow-y: auto;"
+             hx-get="/dashboard/football/fragments/keywords" hx-trigger="every 30s" hx-swap="innerHTML">
+          {% include "partials/football_keywords_table.html" %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

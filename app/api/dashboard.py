@@ -6,9 +6,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import Session
 
 from app.core.logger import logger
 from app.core.templates import templates
+from app.db.database import get_db
+from app.models.keyword import KeywordCategory
 from app.models.reply_draft import ReplyDraftStatus
 from app.services.admin_service import AdminService, get_admin_service
 from app.services.analytics_service import (
@@ -28,6 +31,14 @@ from app.services.approval_service import (
 from app.models.reply_queue import QueueType
 from app.schemas.analytics import AnalyticsResponse
 from app.services.dashboard_service import DashboardService, get_dashboard_service
+from app.services.football_service import (
+    AccountNotFoundError,
+    DuplicateAccountError,
+    DuplicateKeywordError,
+    FootballService,
+    KeywordNotFoundError,
+    get_football_service,
+)
 from app.services.monitoring_service import (
     LOG_CATEGORIES,
     LOG_LEVELS,
@@ -36,6 +47,8 @@ from app.services.monitoring_service import (
 )
 from app.services.queue_service import QueueService, get_queue_service
 from app.services.reply_worker_service import get_worker_status
+from app.services.token_manager import TokenManager, get_token_manager
+from app.services.tweet_collector_service import TweetCollectorService
 from app.services.worker_activity_service import WorkerActivityService, get_worker_activity_service
 from app.services.worker_config_service import WorkerConfigService, get_worker_config_service
 
@@ -667,4 +680,217 @@ async def pending_edit(
         request=request,
         name="partials/pending_table.html",
         context={"drafts": dashboard_service.to_pending_view(drafts)},
+    )
+
+
+@router.get("/football", response_class=HTMLResponse)
+async def football_page(
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """Football Monitoring: collection stats, monitored accounts, and keyword management (Sprint 13A)."""
+    return templates.TemplateResponse(
+        request=request,
+        name="football_monitoring.html",
+        context={
+            "active_page": "football",
+            "stats": football_service.get_stats(),
+            "accounts": football_service.list_accounts(),
+            "keywords": football_service.list_keywords(),
+        },
+    )
+
+
+@router.get("/football/fragments/stats", response_class=HTMLResponse)
+async def football_stats_fragment(
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """HTMX polling target: the Football Monitoring page's summary cards."""
+    return templates.TemplateResponse(
+        request=request, name="partials/football_stats.html", context={"stats": football_service.get_stats()}
+    )
+
+
+@router.get("/football/fragments/accounts", response_class=HTMLResponse)
+async def football_accounts_fragment(
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """HTMX polling/refresh target: the Football Monitoring page's accounts table."""
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_accounts_table.html",
+        context={"accounts": football_service.list_accounts()},
+    )
+
+
+@router.get("/football/fragments/keywords", response_class=HTMLResponse)
+async def football_keywords_fragment(
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """HTMX polling/refresh target: the Football Monitoring page's keywords table."""
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_keywords_table.html",
+        context={"keywords": football_service.list_keywords()},
+    )
+
+
+@router.post("/football/accounts/add", response_class=HTMLResponse)
+async def football_add_account(
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+    username: Annotated[str, Form()],
+    display_name: Annotated[str, Form()],
+    polling_interval_seconds: Annotated[int | None, Form()] = None,
+) -> HTMLResponse:
+    """Add a monitored football account from the dashboard, then re-render the accounts table."""
+    try:
+        football_service.create_account(
+            username=username.lstrip("@").strip(),
+            display_name=display_name.strip(),
+            polling_interval_seconds=polling_interval_seconds,
+        )
+    except DuplicateAccountError as exc:
+        logger.warning(f"Dashboard add football account failed: {exc}")
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_accounts_table.html",
+        context={"accounts": football_service.list_accounts()},
+    )
+
+
+@router.post("/football/accounts/{account_id}/toggle", response_class=HTMLResponse)
+async def football_toggle_account(
+    account_id: int,
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """Enable/disable a monitored account from the dashboard, then re-render the accounts table."""
+    try:
+        accounts = {a.id: a for a in football_service.list_accounts()}
+        current = accounts.get(account_id)
+        if current is not None:
+            football_service.update_account(account_id, enabled=not current.enabled)
+    except AccountNotFoundError as exc:
+        logger.warning(f"Dashboard toggle football account failed: {exc}")
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_accounts_table.html",
+        context={"accounts": football_service.list_accounts()},
+    )
+
+
+@router.post("/football/accounts/{account_id}/interval", response_class=HTMLResponse)
+async def football_update_account_interval(
+    account_id: int,
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+    polling_interval_seconds: Annotated[int, Form(ge=5)],
+) -> HTMLResponse:
+    """Change a monitored account's polling interval from the dashboard, then re-render the table."""
+    try:
+        football_service.update_account(account_id, polling_interval_seconds=polling_interval_seconds)
+    except AccountNotFoundError as exc:
+        logger.warning(f"Dashboard update football account interval failed: {exc}")
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_accounts_table.html",
+        context={"accounts": football_service.list_accounts()},
+    )
+
+
+@router.post("/football/accounts/{account_id}/delete", response_class=HTMLResponse)
+async def football_delete_account(
+    account_id: int,
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """Remove a monitored account from the dashboard, then re-render the accounts table."""
+    try:
+        football_service.delete_account(account_id)
+    except AccountNotFoundError as exc:
+        logger.warning(f"Dashboard delete football account failed: {exc}")
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_accounts_table.html",
+        context={"accounts": football_service.list_accounts()},
+    )
+
+
+@router.post("/football/keywords/add", response_class=HTMLResponse)
+async def football_add_keyword(
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+    keyword: Annotated[str, Form()],
+    category: Annotated[KeywordCategory, Form()],
+) -> HTMLResponse:
+    """Add a keyword from the dashboard, then re-render the keywords table."""
+    try:
+        football_service.create_keyword(keyword=keyword.strip(), category=category)
+    except DuplicateKeywordError as exc:
+        logger.warning(f"Dashboard add football keyword failed: {exc}")
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_keywords_table.html",
+        context={"keywords": football_service.list_keywords()},
+    )
+
+
+@router.post("/football/keywords/{keyword_id}/toggle", response_class=HTMLResponse)
+async def football_toggle_keyword(
+    keyword_id: int,
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """Enable/disable a keyword from the dashboard, then re-render the keywords table."""
+    try:
+        keywords = {k.id: k for k in football_service.list_keywords()}
+        current = keywords.get(keyword_id)
+        if current is not None:
+            football_service.update_keyword(keyword_id, enabled=not current.enabled)
+    except KeywordNotFoundError as exc:
+        logger.warning(f"Dashboard toggle football keyword failed: {exc}")
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_keywords_table.html",
+        context={"keywords": football_service.list_keywords()},
+    )
+
+
+@router.post("/football/keywords/{keyword_id}/delete", response_class=HTMLResponse)
+async def football_delete_keyword(
+    keyword_id: int,
+    request: Request,
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """Remove a keyword from the dashboard, then re-render the keywords table."""
+    try:
+        football_service.delete_keyword(keyword_id)
+    except KeywordNotFoundError as exc:
+        logger.warning(f"Dashboard delete football keyword failed: {exc}")
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/football_keywords_table.html",
+        context={"keywords": football_service.list_keywords()},
+    )
+
+
+@router.post("/football/collect", response_class=HTMLResponse)
+async def football_trigger_collection(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    token_manager: Annotated[TokenManager, Depends(get_token_manager)],
+    football_service: Annotated[FootballService, Depends(get_football_service)],
+) -> HTMLResponse:
+    """Manually run one football tweet collection cycle from the dashboard, then re-render the stats cards."""
+    service = TweetCollectorService(db=db, token_manager=token_manager)
+    try:
+        service.run_cycle(force=True)
+    finally:
+        service.close()
+    return templates.TemplateResponse(
+        request=request, name="partials/football_stats.html", context={"stats": football_service.get_stats()}
     )

@@ -1,0 +1,44 @@
+{% if keywords %}
+<div class="table-responsive">
+  <table class="table table-hover table-sm align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Keyword</th>
+        <th>Category</th>
+        <th>Status</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for keyword in keywords %}
+      <tr>
+        <td>{{ keyword.keyword }}</td>
+        <td><span class="badge text-bg-secondary text-capitalize">{{ keyword.category.value }}</span></td>
+        <td>
+          <span class="badge text-bg-{{ 'success' if keyword.enabled else 'secondary' }}">
+            {{ 'Enabled' if keyword.enabled else 'Disabled' }}
+          </span>
+        </td>
+        <td class="text-nowrap">
+          <button type="button" class="btn btn-sm btn-outline-{{ 'warning' if keyword.enabled else 'success' }}"
+                  hx-post="/dashboard/football/keywords/{{ keyword.id }}/toggle"
+                  hx-target="#football-keywords-container" hx-swap="innerHTML"
+                  title="{{ 'Disable' if keyword.enabled else 'Enable' }}">
+            <i class="bi bi-{{ 'pause-fill' if keyword.enabled else 'play-fill' }}"></i>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-danger"
+                  hx-post="/dashboard/football/keywords/{{ keyword.id }}/delete"
+                  hx-target="#football-keywords-container" hx-swap="innerHTML"
+                  hx-confirm="Remove keyword {{ keyword.keyword }}?"
+                  title="Remove">
+            <i class="bi bi-trash"></i>
+          </button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary mb-0">No keywords configured.</p>
+{% endif %}

@@ -13,6 +13,7 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.logger import configure_logging, logger
 from app.db.database import SessionLocal, init_db
+from app.db.seed_football import seed_keywords, seed_monitored_accounts
 from app.models import Base  # noqa: F401  (registers ORM models on Base.metadata)
 from app.scheduler.scheduler import shutdown_scheduler, start_scheduler
 from app.services.token_manager import seed_initial_token_from_settings
@@ -28,6 +29,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     db = SessionLocal()
     try:
         seed_initial_token_from_settings(db)
+        seed_monitored_accounts(db)
+        seed_keywords(db)
     finally:
         db.close()
 

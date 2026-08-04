@@ -2,7 +2,23 @@
 
 from fastapi import APIRouter
 
-from app.api import admin, approval, auth, claude, config, dashboard, dev, health, monitor, monitoring, queue, reply, twitter, worker
+from app.api import (
+    admin,
+    approval,
+    auth,
+    claude,
+    config,
+    dashboard,
+    dev,
+    football,
+    health,
+    monitor,
+    monitoring,
+    queue,
+    reply,
+    twitter,
+    worker,
+)
 from app.core.config import settings
 
 api_router = APIRouter()
@@ -19,6 +35,7 @@ api_router.include_router(admin.router)
 api_router.include_router(worker.router)
 api_router.include_router(monitoring.router)
 api_router.include_router(dashboard.router)
+api_router.include_router(football.router)
 
 if settings.ENVIRONMENT == "development":
     # Dev-only utility endpoints (e.g. POST /dev/seed-reply): not mounted at all

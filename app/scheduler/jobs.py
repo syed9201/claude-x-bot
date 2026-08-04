@@ -8,6 +8,7 @@ from app.services.monitor_service import MonitorServiceError, get_monitor_contro
 from app.services.queue_service import QueueService
 from app.services.reply_worker_service import run_reply_worker_once
 from app.services.token_manager import AuthenticationRequiredException, TokenManager
+from app.services.tweet_collector_service import TweetCollectorService
 from app.workers.incoming_worker import process_incoming_queue
 
 PROACTIVE_REFRESH_THRESHOLD = timedelta(minutes=15)
@@ -55,6 +56,25 @@ def recover_stale_queue_items() -> None:
         if recovered:
             logger.warning(f"Reply queue cycle: recovered {recovered} stale processing item(s)")
     finally:
+        db.close()
+
+
+def collect_football_tweets() -> None:
+    """Run one football tweet collection cycle: due accounts -> fetch -> keyword match -> save -> enqueue.
+
+    Never allowed to crash the scheduler (Sprint 13A Part 8): every exception is caught and
+    logged here, same as the other scheduled jobs in this module.
+    """
+    db = SessionLocal()
+    manager = TokenManager(db=db)
+    service = TweetCollectorService(db=db, token_manager=manager)
+    try:
+        service.run_cycle()
+    except Exception as exc:  # noqa: BLE001 - a collection cycle must never crash the scheduler
+        logger.error(f"Football tweet collector cycle failed unexpectedly: {exc!r}")
+    finally:
+        service.close()
+        manager.close()
         db.close()
 
 
