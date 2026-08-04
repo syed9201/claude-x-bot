@@ -445,12 +445,16 @@ pytest
 
 ## Docker
 
-Build and run the container:
+Production deployment via Docker Compose - persistent SQLite volume, automatic
+restarts, and a `/health`-based container healthcheck:
 
 ```bash
-docker build -f docker/Dockerfile -t claude-x-bot .
-docker run --env-file .env -p 8000:8000 claude-x-bot
+cp .env.production.example .env   # then fill in your credentials
+./startup.sh                      # or startup.bat on Windows
 ```
+
+Full instructions (build, run, update, backup, restore, logs, troubleshooting)
+are in [docs/DOCKER.md](docs/DOCKER.md).
 
 ## Logging
 

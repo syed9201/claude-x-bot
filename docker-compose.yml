@@ -1,0 +1,32 @@
+services:
+  claude-x-bot:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: claude-x-bot:latest
+    container_name: claude-x-bot
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # Always points inside the persistent sqlite_data volume, regardless of
+      # whatever DATABASE_URL is set to in .env (that value is for running the
+      # app directly on the host, not inside this container).
+      DATABASE_URL: sqlite:////app/data/app.db
+    volumes:
+      - sqlite_data:/app/data
+      - app_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  sqlite_data:
+    name: claude-x-bot-sqlite-data
+  app_logs:
+    name: claude-x-bot-logs

@@ -1,0 +1,45 @@
+# Required exclusions
+.git
+.pytest_cache
+__pycache__
+venv
+.env
+.vscode
+tests
+docs
+*.pyc
+
+# Additional exclusions - keep the build context small and avoid baking
+# runtime/dev-only artifacts (or secrets) into the image.
+.venv
+env
+ENV
+.git/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.env.*
+!.env.production.example
+.claude
+.github
+.gitattributes
+.gitignore
+*.md
+!README.md
+logs/
+app.db
+*.db
+*.sqlite3
+.coverage
+htmlcov
+.mypy_cache
+.ruff_cache
+scripts
+docker-compose.yml
+docker-compose.override.yml
+startup.sh
+startup.bat
+.idea
+*.swp
+.DS_Store
+Thumbs.db

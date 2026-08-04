@@ -1,0 +1,8 @@
+# Force LF line endings for files that run inside the Linux Docker container or
+# are parsed by tools sensitive to CRLF, regardless of the checkout platform's
+# core.autocrlf setting - a CRLF shebang line breaks bash with "bad interpreter".
+* text=auto eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
