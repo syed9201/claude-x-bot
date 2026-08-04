@@ -13,16 +13,20 @@ from app.services.twitter_service import (
     TwitterRateLimitError,
     TwitterService,
     TwitterServiceError,
+    TwitterTelemetry,
     get_rate_limit_snapshot,
+    get_twitter_telemetry,
 )
 
 
 @pytest.fixture(autouse=True)
 def _reset_rate_limit_snapshot() -> Generator[None, None, None]:
-    """Isolate the module-level rate-limit singleton across tests."""
+    """Isolate the module-level rate-limit and telemetry singletons across tests."""
     twitter_service_module._rate_limit_snapshot = RateLimitSnapshot()
+    twitter_service_module._twitter_telemetry = TwitterTelemetry()
     yield
     twitter_service_module._rate_limit_snapshot = RateLimitSnapshot()
+    twitter_service_module._twitter_telemetry = TwitterTelemetry()
 
 
 class _FakeTokenManager:
@@ -62,6 +66,24 @@ def test_post_reply_returns_the_posted_tweet(monkeypatch: pytest.MonkeyPatch) ->
     result = service.post_reply(tweet_id="123", text="Great signing!")
 
     assert result == PostedTweet(id="999", text="Great signing!")
+
+
+def test_post_reply_records_telemetry_on_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_create_tweet(self: tweepy.Client, *, text: str, in_reply_to_tweet_id: str, user_auth: bool) -> object:
+        class _Response:
+            data = {"id": "999", "text": text}
+            errors: list[object] = []
+
+        return _Response()
+
+    monkeypatch.setattr(tweepy.Client, "create_tweet", fake_create_tweet)
+    service = TwitterService(token_manager=_FakeTokenManager())
+
+    service.post_reply(tweet_id="123", text="Great signing!")
+
+    telemetry = get_twitter_telemetry()
+    assert telemetry.last_call_at is not None
+    assert telemetry.last_error is None
 
 
 def test_post_reply_raises_rate_limit_error_on_429(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -143,6 +165,21 @@ def test_post_reply_wraps_other_tweepy_errors(monkeypatch: pytest.MonkeyPatch) -
         service.post_reply(tweet_id="123", text="Great signing!")
 
     assert not isinstance(exc_info.value, TwitterRateLimitError)
+
+
+def test_post_reply_records_telemetry_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_create_tweet(self: tweepy.Client, *, text: str, in_reply_to_tweet_id: str, user_auth: bool) -> object:
+        raise tweepy.HTTPException(_FakeResponse(500, reason="Internal Server Error"))
+
+    monkeypatch.setattr(tweepy.Client, "create_tweet", fake_create_tweet)
+    service = TwitterService(token_manager=_FakeTokenManager())
+
+    with pytest.raises(TwitterServiceError):
+        service.post_reply(tweet_id="123", text="Great signing!")
+
+    telemetry = get_twitter_telemetry()
+    assert telemetry.last_error is not None
+    assert telemetry.last_error_at is not None
 
 
 def test_post_reply_retries_once_after_forced_token_refresh_on_401(monkeypatch: pytest.MonkeyPatch) -> None:

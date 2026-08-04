@@ -43,6 +43,7 @@ class ReplyWorkerStats:
     processed: int = 0
     failed: int = 0
     retries: int = 0
+    current_job: str | None = None
 
 
 class ReplyWorkerService:
@@ -84,7 +85,11 @@ class ReplyWorkerService:
             mode=WorkerConfigService.mode_label(config),
             tweet_id=item.tweet_id,
         )
-        self._process_item(item, config)
+        _stats.current_job = f"posting reply to tweet {item.tweet_id}" if item.tweet_id else f"processing item {item.id}"
+        try:
+            self._process_item(item, config)
+        finally:
+            _stats.current_job = None
         return 1
 
     def _process_item(self, item: ReplyQueueItem, config: WorkerConfig) -> None:

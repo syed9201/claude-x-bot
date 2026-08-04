@@ -1,0 +1,133 @@
+{% macro duration(seconds) -%}
+{%- if seconds is none -%}
+—
+{%- else -%}
+{%- set total = seconds|round(0, 'floor')|int -%}
+{%- if total < 60 -%}
+{{ total }}s
+{%- elif total < 3600 -%}
+{{ (total // 60)|int }}m {{ (total % 60)|int }}s
+{%- else -%}
+{{ (total // 3600)|int }}h {{ ((total % 3600) // 60)|int }}m
+{%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+{%- if status == 'healthy' -%}
+<span class="badge text-bg-success"><i class="bi bi-check-circle-fill me-1"></i>Healthy</span>
+{%- elif status == 'warning' -%}
+<span class="badge text-bg-warning"><i class="bi bi-exclamation-triangle-fill me-1"></i>Warning</span>
+{%- else -%}
+<span class="badge text-bg-danger"><i class="bi bi-x-circle-fill me-1"></i>Offline</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro health_card(card) -%}
+<div class="col">
+  <div class="card h-100 shadow-sm border-start border-4 border-{{ 'success' if card.status == 'healthy' else ('warning' if card.status == 'warning' else 'danger') }}">
+    <div class="card-body">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div class="fw-semibold">{{ card.name }}</div>
+        {{ status_badge(card.status) }}
+      </div>
+      <div class="small text-body-secondary mb-2">{{ card.message }}</div>
+      <div class="small text-body-secondary">
+        <div>Last checked: {{ card.last_checked.strftime('%H:%M:%S UTC') }}</div>
+        <div>Response time: {{ '%.1f ms'|format(card.response_time_ms) if card.response_time_ms is not none else '—' }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+{%- endmacro %}
+
+<h2 class="h5 mb-2">Health</h2>
+<div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
+  {% for card in status.cards %}
+  {{ health_card(card) }}
+  {% endfor %}
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-cpu me-1"></i>Live Worker Monitor</div>
+      <div class="card-body">
+        <div class="row row-cols-2 g-3">
+          <div class="col"><div class="small text-body-secondary">Worker Running</div><div class="fw-semibold">{{ 'Yes' if status.worker.running else 'No' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Current Job</div><div class="fw-semibold">{{ status.worker.current_job or 'Idle' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Jobs Processed</div><div class="fw-semibold">{{ status.worker.jobs_processed }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Jobs Failed</div><div class="fw-semibold">{{ status.worker.jobs_failed }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Retries</div><div class="fw-semibold">{{ status.worker.retries }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Avg Processing Time</div><div class="fw-semibold">{{ '%.0f ms'|format(status.worker.average_processing_time_ms) if status.worker.average_processing_time_ms is not none else '—' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Last Successful Reply</div><div class="fw-semibold">{{ status.worker.last_successful_reply.at.strftime('%H:%M:%S UTC') if status.worker.last_successful_reply else '—' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Last Failed Reply</div><div class="fw-semibold">{{ status.worker.last_failed_reply.at.strftime('%H:%M:%S UTC') if status.worker.last_failed_reply else '—' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Current Queue Size</div><div class="fw-semibold">{{ status.worker.current_queue_size }}</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-hdd-network me-1"></i>API Health</div>
+      <div class="card-body">
+        <div class="fw-semibold small text-uppercase text-body-secondary mb-1">Claude API</div>
+        <div class="row row-cols-2 g-2 mb-3">
+          <div class="col"><div class="small text-body-secondary">Authentication</div><div>{{ 'Configured' if status.claude.authenticated else 'Not configured' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Latency</div><div>{{ '%.0f ms'|format(status.claude.latency_ms) if status.claude.latency_ms is not none else '—' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Last Request</div><div>{{ status.claude.last_request_at.strftime('%H:%M:%S UTC') if status.claude.last_request_at else '—' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Last Error</div><div class="text-truncate" title="{{ status.claude.last_error or '' }}">{{ status.claude.last_error or '—' }}</div></div>
+        </div>
+        <div class="fw-semibold small text-uppercase text-body-secondary mb-1">Twitter API</div>
+        <div class="row row-cols-2 g-2">
+          <div class="col"><div class="small text-body-secondary">Authentication</div><div>{{ 'Connected' if status.twitter.authenticated else 'Not connected' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Rate Limit Remaining</div><div>{{ status.twitter.rate_limit_remaining if status.twitter.rate_limit_remaining is not none else 'Unknown' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Rate Limit Reset</div><div>{{ status.twitter.rate_limit_reset.strftime('%H:%M:%S UTC') if status.twitter.rate_limit_reset else 'Unknown' }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Last API Call</div><div>{{ status.twitter.last_api_call_at.strftime('%H:%M:%S UTC') if status.twitter.last_api_call_at else '—' }}</div></div>
+        </div>
+        <div class="small text-body-secondary mt-2">Last Error: <span class="text-truncate" title="{{ status.twitter.last_error or '' }}">{{ status.twitter.last_error or '—' }}</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-inbox me-1"></i>Queue Health</div>
+      <div class="card-body">
+        <div class="row row-cols-2 row-cols-md-3 g-3 text-center mb-2">
+          <div class="col"><div class="fs-4 fw-semibold">{{ status.queue.pending }}</div><div class="small text-body-secondary">Pending</div></div>
+          <div class="col"><div class="fs-4 fw-semibold">{{ status.queue.processing }}</div><div class="small text-body-secondary">Processing</div></div>
+          <div class="col"><div class="fs-4 fw-semibold">{{ status.queue.completed }}</div><div class="small text-body-secondary">Completed</div></div>
+          <div class="col"><div class="fs-4 fw-semibold">{{ status.queue.failed }}</div><div class="small text-body-secondary">Failed</div></div>
+          <div class="col"><div class="fs-4 fw-semibold">{{ status.queue.dead_letter_queue }}</div><div class="small text-body-secondary">Dead Letter Queue</div></div>
+          <div class="col"><div class="fs-4 fw-semibold">{{ status.queue.retry_queue }}</div><div class="small text-body-secondary">Retry Queue</div></div>
+        </div>
+        <div class="small text-body-secondary">Oldest Pending Item: {{ status.queue.oldest_pending_item_at.strftime('%Y-%m-%d %H:%M UTC') if status.queue.oldest_pending_item_at else 'None' }}</div>
+        <div class="small text-body-secondary">Average Queue Wait Time: {{ duration(status.queue.average_queue_wait_seconds) }}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm h-100">
+      <div class="card-header fw-semibold"><i class="bi bi-pc-display me-1"></i>System Health</div>
+      <div class="card-body">
+        <div class="row row-cols-2 g-2">
+          <div class="col"><div class="small text-body-secondary">Application Uptime</div><div>{{ duration(status.system.uptime_seconds) }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Process ID</div><div>{{ status.system.process_id }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Current Version</div><div>{{ status.system.version }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Environment</div><div>{{ status.system.environment }}</div></div>
+          <div class="col"><div class="small text-body-secondary">SQLite Database Size</div><div>{{ '%.2f MB'|format(status.system.database_size_bytes / 1048576) }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Log Directory Size</div><div>{{ '%.2f MB'|format(status.system.log_directory_size_bytes / 1048576) }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Memory Usage</div><div>{{ '%.1f MB'|format(status.system.memory_usage_mb) }}</div></div>
+          <div class="col"><div class="small text-body-secondary">CPU Usage</div><div>{{ '%.1f%%'|format(status.system.cpu_usage_percent) }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Python Version</div><div>{{ status.system.python_version }}</div></div>
+          <div class="col"><div class="small text-body-secondary">Operating System</div><div>{{ status.system.operating_system }}</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

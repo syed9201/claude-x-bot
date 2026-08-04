@@ -1,0 +1,20 @@
+{% if alerts %}
+<div class="list-group">
+  {% for alert in alerts %}
+  <div class="list-group-item">
+    <div class="d-flex justify-content-between align-items-start">
+      <div>
+        <span class="badge text-bg-{{ 'danger' if alert.severity == 'critical' else ('warning' if alert.severity == 'warning' else 'info') }} text-uppercase me-2">
+          {{ alert.severity }}
+        </span>
+        <span class="fw-semibold">{{ alert.message }}</span>
+      </div>
+      <span class="small text-body-secondary text-nowrap ms-2">{{ alert.time.strftime('%H:%M:%S UTC') }}</span>
+    </div>
+    <div class="small text-body-secondary mt-1"><i class="bi bi-lightbulb me-1"></i>{{ alert.resolution_hint }}</div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="text-body-secondary mb-0"><i class="bi bi-check-circle me-1"></i>No active alerts. Everything looks healthy.</p>
+{% endif %}

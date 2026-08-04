@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Monitoring · Claude X Bot{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+  <h1 class="h3 mb-0">Monitoring</h1>
+  <span id="overall-health-badge"
+        class="badge fs-6 text-bg-{{ 'success' if status.overall == 'healthy' else ('warning' if status.overall == 'warning' else 'danger') }}">
+    <i class="bi bi-circle-fill me-1"></i>Overall: {{ status.overall|capitalize }}
+  </span>
+</div>
+
+<div id="monitoring-container" hx-get="/dashboard/fragments/monitoring" hx-trigger="every 10s" hx-swap="innerHTML">
+  {% include "partials/monitoring_dashboard.html" %}
+</div>
+
+<h2 class="h5 mt-4 mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Alert Center</h2>
+<div id="monitoring-alerts-container" hx-get="/dashboard/fragments/monitoring-alerts" hx-trigger="every 10s" hx-swap="innerHTML">
+  {% include "partials/monitoring_alerts.html" %}
+</div>
+
+<h2 class="h5 mt-4 mb-2"><i class="bi bi-terminal me-1"></i>Live Logs</h2>
+<form class="row row-cols-auto g-2 align-items-end mb-2" onsubmit="return false;">
+  <div class="col">
+    <label class="form-label small mb-1" for="logLevelSelect">Level</label>
+    <select class="form-select form-select-sm" id="logLevelSelect" name="level"
+            hx-get="/dashboard/fragments/monitoring-logs" hx-target="#monitoring-logs-table"
+            hx-trigger="change" hx-include="#logCategorySelect" hx-swap="innerHTML">
+      <option value="" {% if not selected_level %}selected{% endif %}>All levels</option>
+      {% for lvl in log_levels %}
+      <option value="{{ lvl }}" {% if selected_level == lvl %}selected{% endif %}>{{ lvl }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col">
+    <label class="form-label small mb-1" for="logCategorySelect">Category</label>
+    <select class="form-select form-select-sm" id="logCategorySelect" name="category"
+            hx-get="/dashboard/fragments/monitoring-logs" hx-target="#monitoring-logs-table"
+            hx-trigger="change" hx-include="#logLevelSelect" hx-swap="innerHTML">
+      <option value="" {% if not selected_category %}selected{% endif %}>All categories</option>
+      {% for cat in log_categories %}
+      <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>
+      {% endfor %}
+    </select>
+  </div>
+</form>
+<div id="monitoring-logs-table"
+     hx-get="/dashboard/fragments/monitoring-logs" hx-trigger="every 10s"
+     hx-include="#logLevelSelect,#logCategorySelect" hx-swap="innerHTML">
+  {% include "partials/monitoring_logs.html" %}
+</div>
+{% endblock %}

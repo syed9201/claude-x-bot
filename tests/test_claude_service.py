@@ -1,16 +1,29 @@
 """Unit tests for PromptBuilder and ClaudeService."""
 
+from collections.abc import Generator
+
 import httpx
 import pytest
 
+import app.services.claude_service as claude_service_module
 from app.services.claude_service import (
     ANTHROPIC_MESSAGES_URL,
     MAX_REPLY_CHARACTERS,
     ClaudeService,
     ClaudeServiceError,
+    ClaudeTelemetry,
     PromptBuilder,
     TweetContext,
+    get_claude_telemetry,
 )
+
+
+@pytest.fixture(autouse=True)
+def _reset_claude_telemetry() -> Generator[None, None, None]:
+    """Isolate the module-level Claude telemetry singleton across tests."""
+    claude_service_module._claude_telemetry = ClaudeTelemetry()
+    yield
+    claude_service_module._claude_telemetry = ClaudeTelemetry()
 
 
 class _FakeResponse:
@@ -107,6 +120,30 @@ def test_complete_truncates_replies_over_max_length() -> None:
     completion = service.complete(system_prompt="system", user_prompt="user")
 
     assert len(completion.text) <= MAX_REPLY_CHARACTERS
+
+
+def test_complete_records_telemetry_on_success() -> None:
+    fake_http = _FakeHttpClient([_claude_response("Great signing for the club!")])
+    service = ClaudeService(api_key="test-key", http_client=fake_http)
+
+    service.complete(system_prompt="system", user_prompt="user")
+
+    telemetry = get_claude_telemetry()
+    assert telemetry.last_request_at is not None
+    assert telemetry.last_latency_ms is not None and telemetry.last_latency_ms > 0
+    assert telemetry.last_error is None
+
+
+def test_complete_records_telemetry_on_final_failure() -> None:
+    fake_http = _FakeHttpClient([_FakeResponse(400, text="bad request")])
+    service = ClaudeService(api_key="test-key", http_client=fake_http)
+
+    with pytest.raises(ClaudeServiceError):
+        service.complete(system_prompt="system", user_prompt="user")
+
+    telemetry = get_claude_telemetry()
+    assert telemetry.last_error is not None
+    assert telemetry.last_error_at is not None
 
 
 def test_complete_retries_once_on_500_then_succeeds() -> None:

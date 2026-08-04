@@ -85,6 +85,36 @@ def _update_rate_limit_snapshot(headers: Mapping[str, str]) -> None:
     )
 
 
+@dataclass
+class TwitterTelemetry:
+    """The most recently observed X API call outcome, for the monitoring dashboard.
+
+    Purely observational, recorded alongside the existing logging at every resolution
+    point in `_call_with_retry` - never read back by `TwitterService` itself.
+    """
+
+    last_call_at: datetime | None = None
+    last_error: str | None = None
+    last_error_at: datetime | None = None
+
+
+_twitter_telemetry = TwitterTelemetry()
+
+
+def get_twitter_telemetry() -> TwitterTelemetry:
+    """Return a copy of the last-observed X API call telemetry (never mutated in place)."""
+    return replace(_twitter_telemetry)
+
+
+def _record_twitter_call(*, error: str | None = None) -> None:
+    global _twitter_telemetry
+    now = datetime.now(timezone.utc)
+    if error is None:
+        _twitter_telemetry = replace(_twitter_telemetry, last_call_at=now)
+    else:
+        _twitter_telemetry = replace(_twitter_telemetry, last_call_at=now, last_error=error, last_error_at=now)
+
+
 class TwitterServiceError(Exception):
     """Raised when the X API cannot fulfill a request for reasons other than authentication."""
 
@@ -116,25 +146,32 @@ class TwitterService:
         client = tweepy.Client(bearer_token=access_token)
 
         try:
-            return action(client)
+            result = action(client)
+            _record_twitter_call()
+            return result
         except tweepy.TooManyRequests as exc:
             _update_rate_limit_snapshot(exc.response.headers)
             retry_after = seconds_until_rate_limit_reset(exc.response.headers)
             logger.warning(f"X API rate limit exceeded (429): retry_after={retry_after:.0f}s")
+            _record_twitter_call(error=f"Rate limited (429): retry after {retry_after:.0f}s")
             raise TwitterRateLimitError(retry_after) from exc
         except (tweepy.Unauthorized, tweepy.Forbidden) as exc:
             logger.warning(f"X API request unauthorized, retrying once after forced token refresh: {exc}")
             access_token = self._token_manager.get_valid_access_token(force=True)
             client = tweepy.Client(bearer_token=access_token)
             try:
-                return action(client)
+                result = action(client)
+                _record_twitter_call()
+                return result
             except tweepy.TweepyException as retry_exc:
                 logger.error(f"X API retry failed: {retry_exc}")
+                _record_twitter_call(error="Unable to authenticate with the X API after token refresh")
                 raise TwitterServiceError(
                     "Unable to authenticate with the X API after token refresh"
                 ) from retry_exc
         except tweepy.TweepyException as exc:
             logger.error(f"X API request failed: {exc}")
+            _record_twitter_call(error=str(exc))
             raise TwitterServiceError("X API request failed") from exc
 
     @staticmethod

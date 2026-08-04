@@ -1,0 +1,28 @@
+{% if logs %}
+<div class="table-responsive log-viewer" style="max-height: 480px;">
+  <table class="table table-sm table-hover align-middle mb-0">
+    <thead class="sticky-top bg-body">
+      <tr>
+        <th style="width: 100px;">Level</th>
+        <th style="width: 110px;">Category</th>
+        <th>Message</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in logs %}
+      <tr>
+        <td>
+          <span class="badge text-bg-{% if entry.level == 'ERROR' %}danger{% elif entry.level == 'WARNING' %}warning{% else %}secondary{% endif %}">
+            {{ entry.level }}
+          </span>
+        </td>
+        <td><span class="badge text-bg-light border">{{ entry.category }}</span></td>
+        <td class="font-monospace small">{{ entry.message }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="text-body-secondary mb-0">No log entries match the current filter.</p>
+{% endif %}

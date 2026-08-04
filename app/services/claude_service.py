@@ -2,7 +2,8 @@
 
 import time
 from collections.abc import Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 
 import httpx
 
@@ -64,6 +65,44 @@ class ClaudeCompletion:
     tokens_output: int
     cost_estimate: float
     latency_ms: float = 0.0
+
+
+@dataclass
+class ClaudeTelemetry:
+    """The most recently observed Claude API activity, for the monitoring dashboard.
+
+    Purely observational - recorded at each request's terminal outcome (success or
+    final failure) alongside the existing logging, never read back by `ClaudeService`
+    itself. `last_latency_ms` reflects whichever outcome happened last, success or not.
+    """
+
+    last_request_at: datetime | None = None
+    last_latency_ms: float | None = None
+    last_error: str | None = None
+    last_error_at: datetime | None = None
+
+
+_claude_telemetry = ClaudeTelemetry()
+
+
+def get_claude_telemetry() -> ClaudeTelemetry:
+    """Return a copy of the last-observed Claude API telemetry (never mutated in place)."""
+    return replace(_claude_telemetry)
+
+
+def _record_claude_success(latency_ms: float) -> None:
+    global _claude_telemetry
+    _claude_telemetry = replace(
+        _claude_telemetry, last_request_at=datetime.now(timezone.utc), last_latency_ms=latency_ms
+    )
+
+
+def _record_claude_failure(latency_ms: float, error: str) -> None:
+    global _claude_telemetry
+    now = datetime.now(timezone.utc)
+    _claude_telemetry = replace(
+        _claude_telemetry, last_request_at=now, last_latency_ms=latency_ms, last_error=error, last_error_at=now
+    )
 
 
 @dataclass
@@ -180,6 +219,7 @@ class ClaudeService:
                     f"tokens_input={completion.tokens_input}, tokens_output={completion.tokens_output}, "
                     f"cost_estimate=${completion.cost_estimate:.5f}"
                 )
+                _record_claude_success(latency_ms)
                 return completion
 
             retryable = response.status_code == 429 or response.status_code >= 500
@@ -192,9 +232,12 @@ class ClaudeService:
                 continue
 
             logger.error(f"Claude request failed with status={response.status_code}: {response.text}")
-            raise ClaudeServiceError(f"Claude API returned status={response.status_code}: {response.text}")
+            error_message = f"Claude API returned status={response.status_code}: {response.text}"
+            _record_claude_failure(latency_ms, error_message)
+            raise ClaudeServiceError(error_message)
 
         logger.error("Claude request failed after retry")
+        _record_claude_failure(latency_ms, "Claude API request failed after retry")
         raise ClaudeServiceError("Claude API request failed after retry") from last_exc
 
     def debug_complete(self, *, system_prompt: str, user_prompt: str, max_tokens: int = DEFAULT_MAX_TOKENS) -> ClaudeDebugResult:

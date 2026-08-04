@@ -142,6 +142,35 @@ def test_successful_post_updates_draft_and_completes_queue_item(db: Session) -> 
     assert get_worker_status().processed == 1
 
 
+def test_current_job_is_set_while_processing_and_cleared_afterward(db: Session) -> None:
+    draft = _make_approved_draft(db)
+    queue_service = QueueService(db)
+    queue_service.enqueue(QueueType.OUTGOING, tweet_id=draft.tweet_id, reply_id=draft.id)
+
+    observed_current_job: list[str | None] = []
+
+    class _ObservingTwitterService(_FakeTwitterService):
+        def post_reply(self, *, tweet_id: str, text: str) -> PostedTweet:
+            observed_current_job.append(reply_worker_service._stats.current_job)
+            return super().post_reply(tweet_id=tweet_id, text=text)
+
+    worker = ReplyWorkerService(db=db, twitter_service=_ObservingTwitterService())
+    worker.process_once()
+
+    assert observed_current_job == [f"posting reply to tweet {draft.tweet_id}"]
+    assert get_worker_status().current_job is None
+
+
+def test_current_job_is_cleared_even_when_processing_fails(db: Session) -> None:
+    queue_service = QueueService(db)
+    queue_service.enqueue(QueueType.OUTGOING, tweet_id="123", reply_id=None)  # missing reply_id -> immediate fail
+    worker = ReplyWorkerService(db=db, twitter_service=_FakeTwitterService())
+
+    worker.process_once()
+
+    assert get_worker_status().current_job is None
+
+
 def test_successful_post_logs_claim_and_success_activity_events(db: Session) -> None:
     draft = _make_approved_draft(db)
     queue_service = QueueService(db)

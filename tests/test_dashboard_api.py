@@ -795,3 +795,81 @@ def test_analytics_export_rejects_unknown_format() -> None:
     response = client.get("/dashboard/analytics/export", params={"format": "xml"})
 
     assert response.status_code == 400
+
+
+# --- Sprint 10B: Monitoring page, fragments, and the dashboard's Overall Health card ----------
+
+
+def test_dashboard_page_includes_overall_health_card() -> None:
+    response = client.get("/dashboard")
+
+    assert response.status_code == 200
+    assert "Overall Health" in response.text
+    assert 'href="/dashboard/monitoring"' in response.text
+
+
+def test_cards_fragment_includes_overall_health_card() -> None:
+    response = client.get("/dashboard/fragments/cards")
+
+    assert response.status_code == 200
+    assert "Overall Health" in response.text
+
+
+def test_monitoring_page_renders_all_sections() -> None:
+    response = client.get("/dashboard/monitoring")
+
+    assert response.status_code == 200
+    assert "Monitoring" in response.text
+    assert "Database" in response.text
+    assert "Scheduler" in response.text
+    assert "Reply Worker" in response.text
+    assert "Claude API" in response.text
+    assert "Twitter API" in response.text
+    assert "OAuth" in response.text
+    assert "Queue Engine" in response.text
+    assert "Live Worker Monitor" in response.text
+    assert "Queue Health" in response.text
+    assert "System Health" in response.text
+    assert "Alert Center" in response.text
+    assert "Live Logs" in response.text
+
+
+def test_monitoring_fragment_returns_html_only() -> None:
+    response = client.get("/dashboard/fragments/monitoring")
+
+    assert response.status_code == 200
+    assert "Live Worker Monitor" in response.text
+    assert "<html" not in response.text.lower()
+
+
+def test_monitoring_alerts_fragment_returns_html_only() -> None:
+    response = client.get("/dashboard/fragments/monitoring-alerts")
+
+    assert response.status_code == 200
+    assert "<html" not in response.text.lower()
+
+
+def test_monitoring_alerts_fragment_shows_alerts_when_present() -> None:
+    session = TestSessionLocal()
+    queue_service = QueueService(session)
+    for i in range(30):
+        queue_service.enqueue(QueueType.OUTGOING, tweet_id=str(i))
+    session.close()
+
+    response = client.get("/dashboard/fragments/monitoring-alerts")
+
+    assert response.status_code == 200
+    assert "Queue backlog" in response.text
+
+
+def test_monitoring_logs_fragment_returns_html_only() -> None:
+    response = client.get("/dashboard/fragments/monitoring-logs")
+
+    assert response.status_code == 200
+    assert "<html" not in response.text.lower()
+
+
+def test_monitoring_logs_fragment_accepts_level_and_category_filters() -> None:
+    response = client.get("/dashboard/fragments/monitoring-logs", params={"level": "ERROR", "category": "TWITTER"})
+
+    assert response.status_code == 200

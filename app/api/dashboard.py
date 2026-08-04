@@ -28,6 +28,12 @@ from app.services.approval_service import (
 from app.models.reply_queue import QueueType
 from app.schemas.analytics import AnalyticsResponse
 from app.services.dashboard_service import DashboardService, get_dashboard_service
+from app.services.monitoring_service import (
+    LOG_CATEGORIES,
+    LOG_LEVELS,
+    MonitoringService,
+    get_monitoring_service,
+)
 from app.services.queue_service import QueueService, get_queue_service
 from app.services.reply_worker_service import get_worker_status
 from app.services.worker_activity_service import WorkerActivityService, get_worker_activity_service
@@ -83,6 +89,7 @@ async def dashboard_page(
     request: Request,
     admin_service: Annotated[AdminService, Depends(get_admin_service)],
     dashboard_service: Annotated[DashboardService, Depends(get_dashboard_service)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
 ) -> HTMLResponse:
     """Main dashboard: status/statistics cards + a read-only Recent Replies table."""
     return templates.TemplateResponse(
@@ -92,6 +99,7 @@ async def dashboard_page(
             "active_page": "dashboard",
             "admin_dashboard": admin_service.get_dashboard(),
             "worker_status": get_worker_status(),
+            "overall_health": monitoring_service.get_overall_health(),
             "replies": dashboard_service.list_recent_replies(),
         },
     )
@@ -171,6 +179,29 @@ async def worker_activity_page(
     )
 
 
+@router.get("/monitoring", response_class=HTMLResponse)
+async def monitoring_page(
+    request: Request,
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+) -> HTMLResponse:
+    """Monitoring: live health cards, worker monitor, API/queue/system health, alerts, and logs."""
+    status = monitoring_service.get_status()
+    return templates.TemplateResponse(
+        request=request,
+        name="monitoring.html",
+        context={
+            "active_page": "monitoring",
+            "status": status,
+            "alerts": monitoring_service.list_alerts(),
+            "logs": MonitoringService.list_logs(),
+            "log_levels": LOG_LEVELS,
+            "log_categories": LOG_CATEGORIES,
+            "selected_level": "",
+            "selected_category": "",
+        },
+    )
+
+
 @router.get("/logs", response_class=HTMLResponse)
 async def logs_page(request: Request) -> HTMLResponse:
     """Tail of the application log file."""
@@ -214,12 +245,17 @@ async def safety_banner_fragment(
 async def cards_fragment(
     request: Request,
     admin_service: Annotated[AdminService, Depends(get_admin_service)],
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
 ) -> HTMLResponse:
     """HTMX polling target: the dashboard's status and statistics cards."""
     return templates.TemplateResponse(
         request=request,
         name="partials/cards.html",
-        context={"admin_dashboard": admin_service.get_dashboard(), "worker_status": get_worker_status()},
+        context={
+            "admin_dashboard": admin_service.get_dashboard(),
+            "worker_status": get_worker_status(),
+            "overall_health": monitoring_service.get_overall_health(),
+        },
     )
 
 
@@ -376,6 +412,53 @@ async def worker_controls_fragment(
         request=request,
         name="partials/worker_controls.html",
         context={"worker_control": dashboard_service.get_worker_control_view()},
+    )
+
+
+@router.get("/fragments/monitoring", response_class=HTMLResponse)
+async def monitoring_fragment(
+    request: Request,
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+) -> HTMLResponse:
+    """HTMX auto-refresh target (every 10s): health cards, worker monitor, API/queue/system health."""
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/monitoring_dashboard.html",
+        context={"status": monitoring_service.get_status()},
+    )
+
+
+@router.get("/fragments/monitoring-alerts", response_class=HTMLResponse)
+async def monitoring_alerts_fragment(
+    request: Request,
+    monitoring_service: Annotated[MonitoringService, Depends(get_monitoring_service)],
+) -> HTMLResponse:
+    """HTMX auto-refresh target (every 10s): the Alert Center."""
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/monitoring_alerts.html",
+        context={"alerts": monitoring_service.list_alerts()},
+    )
+
+
+@router.get("/fragments/monitoring-logs", response_class=HTMLResponse)
+async def monitoring_logs_fragment(
+    request: Request,
+    level: Annotated[str | None, Query()] = None,
+    category: Annotated[str | None, Query()] = None,
+) -> HTMLResponse:
+    """HTMX auto-refresh target (every 10s): the live log viewer, filterable by level/category."""
+    logs = MonitoringService.list_logs(level=level, category=category)
+    return templates.TemplateResponse(
+        request=request,
+        name="partials/monitoring_logs.html",
+        context={
+            "logs": logs,
+            "log_levels": LOG_LEVELS,
+            "log_categories": LOG_CATEGORIES,
+            "selected_level": level or "",
+            "selected_category": category or "",
+        },
     )
 
 

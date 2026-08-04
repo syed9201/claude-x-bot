@@ -1,6 +1,20 @@
 <h2 class="h6 text-uppercase text-body-secondary mb-2">Status</h2>
 <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-5 g-3 mb-4">
   <div class="col">
+    <a href="/dashboard/monitoring" class="text-decoration-none text-body">
+      <div class="card stat-card h-100 shadow-sm">
+        <div class="card-body">
+          <i class="bi bi-heart-pulse-fill stat-icon text-{{ 'success' if overall_health == 'healthy' else ('warning' if overall_health == 'warning' else 'danger') }}"></i>
+          <div>
+            <div class="stat-value">{{ overall_health|capitalize }}</div>
+            <div class="stat-label">Overall Health</div>
+          </div>
+        </div>
+      </div>
+    </a>
+  </div>
+
+  <div class="col">
     <div class="card stat-card h-100 shadow-sm">
       <div class="card-body">
         <i class="bi bi-twitter-x stat-icon text-{{ 'success' if admin_dashboard.twitter_connected else 'danger' }}"></i>
