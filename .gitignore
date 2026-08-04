@@ -30,6 +30,10 @@ dist/
 logs/*
 !logs/.gitkeep
 
+# Backups (scripts/backup.sh) - contains the live database and, inside
+# config-*.tar.gz, a copy of .env with real credentials. Never commit these.
+/backups/
+
 # Testing / coverage
 .pytest_cache/
 .coverage

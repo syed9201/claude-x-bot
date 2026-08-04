@@ -1,0 +1,52 @@
+# Claude X Bot - systemd unit for automatic startup after reboot.
+#
+# This wraps `docker compose up -d` / `down`, not a long-running process of
+# its own - Docker Compose already daemonizes the containers with `-d`, so
+# the standard pattern for "run a compose stack as a systemd service" is
+# Type=oneshot + RemainAfterExit=yes: systemd runs ExecStart once, considers
+# the unit "active" without keeping a process attached to it, and runs
+# ExecStop on `systemctl stop`/shutdown. Docker's own `restart:
+# unless-stopped` policy (already set in docker-compose.prod.yml) is what
+# actually recovers individual containers that crash - this unit only
+# covers "bring the stack up when the VPS itself boots".
+#
+# Install (see docs/DEPLOYMENT.md and docs/VPS_SETUP.md for the full path):
+#   sudo cp systemd/claude-x-bot.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now claude-x-bot.service
+#
+# Before installing, update WorkingDirectory below to wherever you actually
+# cloned this repo on the VPS (this file assumes /opt/claude-x-bot), and
+# confirm the User/Group match the deployment user created in
+# docs/VPS_SETUP.md#3-create-a-deployment-user (must be in the `docker`
+# group so it can run `docker compose` without sudo).
+
+[Unit]
+Description=Claude X Bot (Docker Compose production stack)
+Documentation=file:///opt/claude-x-bot/docs/DEPLOYMENT.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/claude-x-bot
+User=deploy
+Group=docker
+
+# Fail fast (before touching any container) if the compose file itself is
+# invalid - e.g. a bad edit to docker-compose.prod.yml or a missing .env.
+ExecStartPre=/usr/bin/docker compose -f docker-compose.prod.yml config --quiet
+
+ExecStart=/usr/bin/docker compose -f docker-compose.prod.yml up -d
+ExecStop=/usr/bin/docker compose -f docker-compose.prod.yml down
+
+TimeoutStartSec=180
+TimeoutStopSec=60
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

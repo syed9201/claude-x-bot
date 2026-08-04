@@ -1,0 +1,32 @@
+# logrotate config for Nginx's access/error logs.
+#
+# Nginx's own log files (nginx/nginx.conf sets `access_log`/`error_log` to
+# real file paths, not stdout/stderr) live inside the claude-x-bot-nginx-logs
+# Docker volume, so `docker logs` never sees them and Docker's own
+# json-file log-driver rotation (configured in /etc/docker/daemon.json, see
+# docs/VPS_SETUP.md) does not cover them either - they need this separate,
+# standard logrotate entry instead.
+#
+# Install on the VPS (path assumes the default `local` volume driver, which
+# is what this repo uses - confirm with `docker volume inspect
+# claude-x-bot-nginx-logs`):
+#   sudo cp logrotate/claude-x-bot-nginx /etc/logrotate.d/claude-x-bot-nginx
+#   sudo logrotate --debug /etc/logrotate.d/claude-x-bot-nginx   # dry run
+#
+# For docker-compose.local-nginx.yml's logs instead, the volume is named
+# claude-x-bot-nginx-local-logs - copy this file and adjust the path.
+
+/var/lib/docker/volumes/claude-x-bot-nginx-logs/_data/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0644 root root
+    postrotate
+        # nginx's standard "reopen log files" signal - not a reload, so it
+        # doesn't touch the running config or drop any connections.
+        docker exec claude-x-bot-nginx nginx -s reopen > /dev/null 2>&1 || true
+    endscript
+}
